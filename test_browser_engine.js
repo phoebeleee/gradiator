@@ -40,3 +40,9 @@ const different=E.newCourse('M0000.001000','마케팅관리 심화',3,'A0','전�
 const shared=E.newCourse('400.015','공유 필수',3,'A0','연전','기술경영');same=E.audit([shared],2022,false,true,'2025');assert.equal(same.motRequired,3);assert.equal(same.motAreas.reduce((x,y)=>x+y.matches.length,0),1);
 const X=require('./static/external.js');assert.equal(X.examResult('general','toeic','900','2027-03-02','2027','1').state,'pass');assert.equal(X.examResult('general','toeic','900','2027-03-01','2027','1').state,'fail');assert.equal(X.examResult('general','toeic','899','2027-03-02','2027','1').state,'fail');assert.equal(X.examResult('speaking','opic','3','2027-09-02','2027','2').state,'pass');assert.equal(X.examResult('writing','toefl_new','4','','2027','1').state,'unknown');assert.equal(X.examResult('general','toeic','10000','2027-03-02','2027','1').state,'unknown');
 console.log('same-name exception, exclusive required areas and external English tests: passed');
+
+const htext='2022학년도 제1학기\n2022학년도 제1학기\n2022학년도 제S학기\n2022학년도 제2학기\n2023학년도 제W학기';
+const englishRows=[E.newCourse('1','회계원리(영어강의)',3,'A0','전필','경영학'),E.newCourse('2','조직이론(영어강의)',3,'B0','연전','기술경영'),E.newCourse('3','교양(영어강의)',3,'A0','교양','교양'),E.newCourse('4','실패(영어강의)',3,'F','전필','경영학')];
+let eh=E.transcriptHints(htext,E.audit(englishRows,2022,false,true,'2025').valid,true);assert.equal(eh.registered,2);assert.equal(eh.registrationSource,'terms');assert.equal(eh.english,2);
+eh=E.transcriptHints('등록횟수: 7회\n'+htext,E.audit(englishRows,2022,false,true,'2025').valid,false);assert.equal(eh.registered,7);assert.equal(eh.registrationSource,'explicit');assert.equal(eh.english,1);assert.equal(E.transcriptHints('',[],true).registered,null);
+console.log('transcript registration estimates and English courses: passed');
