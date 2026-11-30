@@ -63,3 +63,15 @@ console.log('OCR course-number corrections are marked: passed');
 let gr=E.parseText('전필 251.205 회계원리 3 8+\n교양 000.001 예시 3 5\n전필 M2171.002000 경영학과나의미래 1 AO',{'회계원리':['251.205'],'경영학과 나의 미래':['M2171.002000']},{},{ocr:true});assert.deepEqual(gr.rows.map(x=>x.grade),['B+','S','A0']);console.log('common OCR grade substitutions: passed');
 
 let dubious=E.parseText('전필 251.321 마케팅관리 8 A+',{'마케팅관리':['251.321']},{},{ocr:true});assert.equal(dubious.rows[0].credits,'');assert.equal(dubious.rows[0].rawCredits,'8');assert.equal(E.audit(dubious.rows,2022,false,false,'2025').total,0);assert.equal(E.reportedTotal('학 점 합 계 : 144.0'),144);assert.equal(E.reportedTotal('학점 3 A: 144.0'),144);assert.equal(E.reportedTotal('학 점 계 : 15'),null);console.log('questionable scanned credits and transcript totals: passed');
+const cumulativeText = '2022 1학기 035.001 000 3 A+ 교양 N 학기성적 예시 강좌\n2024 2학기 Q00002012900 000 3 P 연합전공 전선 N 국제교류 해외 교류 과목 University of Somewhere\n이수학점 144 평점계 532.3\n총계 평점평균(4.5) 4.29';
+const cumulative = E.parseText(cumulativeText, {'예시 강좌':['035.001']});
+assert.equal(cumulative.rows.length, 2);
+assert.equal(cumulative.year, null);
+assert.equal(cumulative.inferredYear, 2022);
+assert.equal(cumulative.rows[1].code, 'Q00002012900');
+assert.equal(cumulative.rows[1].name, '해외 교류 과목');
+assert.equal(cumulative.rows[1].original, '연합전공');
+assert.equal(cumulative.rows[1].term, '2024-2');
+assert.equal(cumulative.rows[1].group, '검토 필요');
+assert.equal(E.reportedTotal(cumulativeText), 144);
+console.log('cumulative transcript and exchange course parsing: passed');
