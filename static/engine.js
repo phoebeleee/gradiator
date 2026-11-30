@@ -93,11 +93,11 @@ function normalizeOCRText(text){
 function parseText(text,catalog={},history={},options={}){
  if(options.ocr&&!options.preprocessed)text=normalizeOCRText(text);
  const lines=text.split(/\r?\n/);let rows=[], unresolved=[],term='';const knownCodes=options.ocr?new Set(Object.values(catalog||{}).flat().map(c=>String(c).toUpperCase())):null;
- const codeRe=/(?<![A-Za-z0-9])(?:[A-Z]\d{2,5}\.\d{3,6}[A-Z]?|\d{3,4}\.\d{3,4}[A-Z]?)(?![A-Za-z0-9])/gi;
+ const codeRe=/(?<![A-Za-z0-9])(?:[A-Z]\d{2,5}\.\d{3,6}[A-Z]?|\d{3,4}\.\d{3,4}[A-Z]?|Q\d{9,12})(?![A-Za-z0-9])/gi;
  const gradeRe=/(?:^|\s)([ABCD](?:[+0-])?|F|S|P|U|W)(?=\s|$)/gi;
  function groupFor(original){return original==='교양'?'교양':['주전공','본전공','전필','전선','전공필수','전공선택'].includes(original)?'경영학':original==='일선'||original==='일반선택'?'일반선택':original==='연전'&&text.includes('기술경영')?'기술경영':'검토 필요';}
  for(let n=0;n<lines.length;n++){
-  let line=lines[n].replace(/\s+/g,' ').trim(),codeOcrCorrected=false;if(knownCodes)line=line.replace(/(?<![A-Za-z0-9])([A-Za-z0-9]{3,6}\.[A-Za-z0-9]{3,7})(?![A-Za-z0-9])/g,(raw)=>{const upper=raw.toUpperCase();if(knownCodes.has(upper))return raw;let repaired=upper.replace(/O/g,'0').replace(/I/g,'1');if(knownCodes.has(repaired)){codeOcrCorrected=true;return repaired;}return raw;});const semester=line.match(/(20\d{2})\s*학년도\s*제?\s*([12SW])\s*학기/i);if(semester)term=semester[1]+'-'+semester[2].toUpperCase();else if(options.ocr){const ocrSemester=line.match(/(20\d{2})\s*학년도\s*(?:제|A)?\s*([12])\s*학[기7]/i);if(ocrSemester)term=ocrSemester[1]+'-'+ocrSemester[2];else if(/20\d{2}\s*학년도/.test(line))term='';}
+  let line=lines[n].replace(/\s+/g,' ').trim(),codeOcrCorrected=false;if(knownCodes)line=line.replace(/(?<![A-Za-z0-9])([A-Za-z0-9]{3,6}\.[A-Za-z0-9]{3,7})(?![A-Za-z0-9])/g,(raw)=>{const upper=raw.toUpperCase();if(knownCodes.has(upper))return raw;let repaired=upper.replace(/O/g,'0').replace(/I/g,'1');if(knownCodes.has(repaired)){codeOcrCorrected=true;return repaired;}return raw;});const semester=line.match(/(20\d{2})\s*(?:학년도\s*제?\s*)?([12SW]|여름|동계|겨울|하계)\s*학기/i);if(semester)term=semester[1]+'-'+({'여름':'S','하계':'S','겨울':'W','동계':'W'}[semester[2]]||semester[2].toUpperCase());else if(options.ocr){const ocrSemester=line.match(/(20\d{2})\s*학년도\s*(?:제|A)?\s*([12])\s*학[기7]/i);if(ocrSemester)term=ocrSemester[1]+'-'+ocrSemester[2];else if(/20\d{2}\s*학년도/.test(line))term='';}
   const codes=[...line.matchAll(codeRe)];
   if(!codes.length){
    const categoryLine=/(?:^|\s)(교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\s+((?:(?!\s(?:교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\s).)+?)\s+(\d(?:\.0)?)\s+([ABCD](?:[+0-])?|[FSPU])(?=\s|$)/gi;
@@ -110,7 +110,7 @@ function parseText(text,catalog={},history={},options={}){
   let before=grades.length===1?rest.slice(0,grades[0].index).trim():rest;
   let cat=line.match(/주전공|본전공|복수전공|부전공|연합전공|연계전공|전공필수|전공선택|전필|전선|연전|복필|복선|복전|부전|일반선택|일선|교양/);
   let cr=before.match(/(?:^|\s)(\d{1,2}(?:\.0)?)\s*$/);let credits=cr?Number(cr[1]):'';
-  let rawName=cr?before.slice(0,cr.index).trim():before;
+  let rawName=cr?before.slice(0,cr.index).trim():before;const after=grades.length===1?rest.slice(grades[0].index+grades[0][0].length).trim():'';const listedName=after.match(/(?:학기성적|국제교류)\s+(.+?)(?:\s+(?:University|College|Institute)\s+.*)?$/i);if(listedName)rawName=listedName[1].trim();
   rawName=rawName.replace(/주전공|본전공|복수전공|부전공|연합전공|연계전공|전공필수|전공선택|전필|전선|연전|복필|복선|복전|부전|일반선택|일선|교양/g,' ').replace(/\s+/g,' ').trim();
   const names=catalogNames(codeValue,catalog),same=names.find(x=>normalizedName(x)===normalizedName(rawName));let name=names.length?(same||names[0]):rawName;
   if(/\(영어(?:강의)?\)/i.test(rawName)&&!/\(영어(?:강의)?\)/i.test(name))name+='(영어강의)';
@@ -118,7 +118,7 @@ function parseText(text,catalog={},history={},options={}){
   if(!grade||credits==='')unresolved.push(n+1);
  }
  const year=text.match(/(?:학번|입학년도|입학연도|입학\s*연도)\s*[:：]?\s*((?:19|20)\d{2})/);
- return {rows,year:year?Number(year[1]):null,unresolved};
+ const termYears=rows.map(r=>String(r.term||'').match(/^(20\d{2})-/)).filter(Boolean).map(x=>Number(x[1]));return {rows,year:year?Number(year[1]):null,inferredYear:termYears.length?Math.min(...termYears):null,unresolved};
 }
 function norm(r){let grade=String(r.grade||'').trim().toUpperCase();if(['A','B','C','D'].includes(grade))grade+='0';return {...r,code:String(r.code||'').trim().toUpperCase(),grade,credits:Number(r.credits)};}
 function audit(rows,year,single,mot,motVersion,catalog={}){
@@ -147,7 +147,7 @@ function audit(rows,year,single,mot,motVersion,catalog={}){
  return {total,liberal,primary,tech,primaryRequired,primaryElective,motRequired,techElective,primaryRequiredRemaining:Math.max(0,required-primaryRequired),primaryElectiveRemaining:Math.max(0,primaryGoal-required-primaryElective),motRequiredRemaining:mot?Math.max(0,21-motRequired):0,motElectiveRemaining:mot?Math.max(0,18-techElective):0,totalRemaining:Math.max(0,130-total),liberalRemaining:Math.max(0,36-liberal),primaryRemaining:Math.max(0,primaryGoal-primary),techRemaining:mot?Math.max(0,39-tech):0,primaryGoal,required,areas,motAreas,unresolved,duplicateCodes,restrictions,gpa,gpaCredits,valid,sameNameMatches,overlapCount};
 }
 // Find already-passed courses that can also fill a required area in the other major.
-function reportedTotal(text){const matches=[...String(text||'').matchAll(/학\s*점\s*(?:합\s*계|총\s*계|[0-9A-Za-z가-힣\s]{0,8})\s*[:：]\s*(\d{2,3}(?:\.\d{1,2})?)/g)].map(m=>Number(m[1])).filter(n=>n>30&&n<=300);return matches.length===1?matches[0]:null;}
+function reportedTotal(text){const s=String(text||''),matches=[...s.matchAll(/학\s*점\s*(?:합\s*계|총\s*계|[0-9A-Za-z가-힣\s]{0,8})\s*[:：]\s*(\d{2,3}(?:\.\d{1,2})?)/g)].map(m=>Number(m[1])).filter(n=>n>30&&n<=300);const cumulative=[...s.matchAll(/이수학점\s+(\d{2,3}(?:\.\d+)?)\b[^\n]*\n\s*총계/g)].map(m=>Number(m[1])).filter(n=>n>30&&n<=300);return matches.length===1?matches[0]:cumulative.length===1?cumulative[0]:null;}
 function transcriptHints(text,valid,motEnabled=true){
  const registered=String(text||'').match(/등록\s*(?:한\s*)?(?:정규\s*)?(?:학기\s*수|횟수|회수)\s*[:：]?\s*(\d{1,2})\s*(?:회|학기)?/);
  const terms=new Set();for(const m of String(text||'').matchAll(/(20\d{2})\s*학년도\s*제?\s*([12])\s*학기/g))terms.add(m[1]+'-'+m[2]);
