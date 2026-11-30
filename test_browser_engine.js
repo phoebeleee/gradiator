@@ -46,3 +46,20 @@ const englishRows=[E.newCourse('1','회계원리(영어강의)',3,'A0','전필',
 let eh=E.transcriptHints(htext,E.audit(englishRows,2022,false,true,'2025').valid,true);assert.equal(eh.registered,2);assert.equal(eh.registrationSource,'terms');assert.equal(eh.english,2);
 eh=E.transcriptHints('등록횟수: 7회\n'+htext,E.audit(englishRows,2022,false,true,'2025').valid,false);assert.equal(eh.registered,7);assert.equal(eh.registrationSource,'explicit');assert.equal(eh.english,1);assert.equal(E.transcriptHints('',[],true).registered,null);
 console.log('transcript registration estimates and English courses: passed');
+
+const official={'마케팅관리':['251.321'],'경제원론 2':['200.106'],'관리회계':['251.306']};
+let byCode=E.parseText('전필 251.321 읽을수없는글자 3 A+',official);assert.equal(byCode.rows.length,1);assert.equal(byCode.rows[0].name,'마케팅관리');assert.equal(byCode.rows[0].credits,3);assert.equal(byCode.rows[0].nameFromCatalog,true);
+let byUnknown=E.parseText('전필 M0000.123456 알수없는과목 3 A+',official);assert.equal(byUnknown.rows[0].name,'알수없는과목');
+let garbled=E.parseText('전필 관리회계(영어강의) 」 3 A',official,{}, {ocr:true});assert.equal(garbled.rows[0].code,'251.306');assert.equal(garbled.rows[0].name,'관리회계(영어강의)');
+let unclear=E.parseText('전필 경영과학 3 Ar',{'경영과학':['251.207A']},{},{ocr:true});assert.equal(unclear.rows.length,1);assert.equal(unclear.rows[0].grade,'');assert.equal(E.audit(unclear.rows,2022,false,false,'2025').total,0);
+console.log('course numbers, OCR names and uncertain grades: passed');
+
+let fuzzy=E.candidateCourses('경영과확',{'경영과학':['251.207A'],'경영전략':['251.424']});assert.equal(fuzzy[0].code,'251.207A');assert.equal(fuzzy[0].exact,false);assert.equal(E.parseText('전필 경영과확 3 A',{'경영과학':['251.207A']}).rows[0].code,'');
+console.log('OCR spelling candidates require explicit selection: passed');
+
+const corrected=E.parseText('전필 M1338.OO3OOO 읽기어려운이름 3 A+',{'생산서비스운영':['M1338.003000']},{},{ocr:true});assert.equal(corrected.rows[0].code,'M1338.003000');assert.equal(corrected.rows[0].codeOcrCorrected,true);assert.equal(corrected.rows[0].name,'생산서비스운영');
+console.log('OCR course-number corrections are marked: passed');
+
+let gr=E.parseText('전필 251.205 회계원리 3 8+\n교양 000.001 예시 3 5\n전필 M2171.002000 경영학과나의미래 1 AO',{'회계원리':['251.205'],'경영학과 나의 미래':['M2171.002000']},{},{ocr:true});assert.deepEqual(gr.rows.map(x=>x.grade),['B+','S','A0']);console.log('common OCR grade substitutions: passed');
+
+let dubious=E.parseText('전필 251.321 마케팅관리 8 A+',{'마케팅관리':['251.321']},{},{ocr:true});assert.equal(dubious.rows[0].credits,'');assert.equal(dubious.rows[0].rawCredits,'8');assert.equal(E.audit(dubious.rows,2022,false,false,'2025').total,0);assert.equal(E.reportedTotal('학 점 합 계 : 144.0'),144);assert.equal(E.reportedTotal('학점 3 A: 144.0'),144);assert.equal(E.reportedTotal('학 점 계 : 15'),null);console.log('questionable scanned credits and transcript totals: passed');
