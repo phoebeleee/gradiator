@@ -8,8 +8,7 @@ def ensure_browser_assets():
     root = Path(__file__).parent
     vendor = root / 'static' / 'vendor'
     required = ('pdf.min.js', 'pdf.worker.min.js', 'cmaps/Adobe-Korea1-UCS2.bcmap',
-                'ocr/tesseract.min.js', 'ocr/worker.min.js', 'ocr/tesseract-core-simd-lstm.wasm.js',
-                'ocr/lang/kor.traineddata.gz', 'ocr/lang/eng.traineddata.gz')
+                'standard_fonts/FoxitSans.pfb')
     if all((vendor / name).is_file() for name in required):
         return
     from bootstrap_vendor import install_vendor
