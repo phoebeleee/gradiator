@@ -42,10 +42,15 @@ const MOT22 = [MOT18[0],MOT18[1],['제품·서비스전략',1,'251.321 251.327 2
 const MOT23 = [['경제경영원론',1,'200.105 200.106 212.201 212.202 251.101 M2171.001900 400.015'],MOT18[1],MOT25[2],['조직과 리더십',1,'212.317 212.472 251.209 251.215 251.303 251.424 406.211'],MOT25[4],MOT25[5]];
 const MOT24 = [MOT23[0],MOT18[1],MOT25[2],['조직과 리더십',1,'212.317 212.472 251.209 M1338.004100 251.303 251.424 406.211'],MOT25[4],MOT25[5]];
 const ALIASES={'경영학과나의미래':'M2171.002000','경영을위한경제학':'M2171.001900','경영철학과윤리':'M2171.002100','회계원리':'251.205','관리회계':'251.306','생산서비스운영':'M1338.003000','경영과학':'251.207A','조직행위론':'251.209','조직행동론':'M1338.004000','인사관리':'251.303','경영정보론':'251.326','재무관리':'251.301','마케팅관리':'251.321','경영전략':'251.424','졸업세미나':'M1338.002600','지식경영전략':'4251.002A'};
-function normalizedName(s){return String(s||'').replace(/\(영어(?:강의)?\)?$/i,'').replace(/[\s·\-()\[\]]/g,'').toLowerCase();}
+function normalizedName(s){return String(s||'').replace(/[\s「」『』]/g,'').replace(/\(영어(?:강의)?\)?$/i,'').replace(/[·\-()\[\]「」『』ㆍ]/g,'').toLowerCase();}
 function exactCodes(name,catalog){const n=normalizedName(name),codes=new Set();for(const [label,arr] of Object.entries(catalog||{}))if(normalizedName(label)===n)for(const c of arr)codes.add(c);return [...codes];}
 function resolveName(name,catalog,termCatalog){const n=normalizedName(name);const byTerm=exactCodes(name,termCatalog);if(byTerm.length===1)return byTerm[0];if(byTerm.length>1)return '';if(ALIASES[n])return ALIASES[n];const codes=exactCodes(name,catalog);return codes.length===1?codes[0]:'';}
-function candidateCourses(name,catalog){const n=normalizedName(name);if(n.length<2)return [];let matches=[];for(const [label,codes] of Object.entries(catalog||{})){const full=normalizedName(label);if(full===n||(n.length>=5&&full.startsWith(n))){for(const code of codes)matches.push({name:label,code,exact:full===n});}}matches.sort((a,b)=>Number(b.exact)-Number(a.exact)||a.name.localeCompare(b.name,'ko')||a.code.localeCompare(b.code));return matches.slice(0,20);}
+function candidateCourses(name,catalog){
+ const n=normalizedName(name);if(n.length<2)return [];let matches=[];
+ function distance(a,b,limit){if(Math.abs(a.length-b.length)>limit)return limit+1;let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let row=[i],min=i;for(let j=1;j<=b.length;j++){row[j]=Math.min(row[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));min=Math.min(min,row[j]);}if(min>limit)return limit+1;prev=row;}return prev[b.length];}
+ for(const [label,codes] of Object.entries(catalog||{})){const full=normalizedName(label);let score=full===n?0:(n.length>=5&&full.startsWith(n)?1:null);if(score===null&&n.length>=4&&full.length>=4){const limit=n.length>=8?2:1;let d=distance(n,full,limit);if(d<=limit)score=d+1;}if(score!==null)for(const code of codes)matches.push({name:label,code,exact:full===n,score});}
+ matches.sort((a,b)=>a.score-b.score||a.name.localeCompare(b.name,'ko')||a.code.localeCompare(b.code));return matches.slice(0,20);
+}
 function cbaRules(y){
  if(y<2018||y>2026)return null;
  const rules=CBA.map(x=>({name:x[0],credits:x[1],codes:[...x[2]]}));
@@ -74,27 +79,42 @@ function reconstructPage(items){
   }lines.push(...out.map(x=>x.text));
  }return [...head,...lines].join('\n');
 }
-function parseText(text,catalog={},history={}){
- const lines=text.split(/\r?\n/);let rows=[], unresolved=[],term='';
+function catalogNames(code,catalog){let names=[];for(const [name,codes] of Object.entries(catalog||{}))if(codes.includes(code))names.push(name);return names;}
+function normalizeOCRText(text){
+ const out=[];let previousCourse=false;
+ for(let line of String(text||'').split(/\r?\n/)){
+  line=line.replace(/[_|]/g,' ').replace(/\s+/g,' ').trim();if(!line)continue;line=line.replace(/(\s\d(?:\.0)?\s+)(AO|BO|CO|DO|8\+|8O|8-|5)(?=\s*$)/i,(m,cr,g)=>cr+({'AO':'A0','BO':'B0','CO':'C0','DO':'D0','8+':'B+','8O':'B0','8-':'B-','5':'S'}[g.toUpperCase()]));
+  const start=/^(?:교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\b/.test(line)||/^(?:교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\s/.test(line);
+  const continuation=previousCourse&&!start&&line.length<=24&&!/\d|학년도|학\s*점|평\s*점|등록|서울대|대학교|성적|교직|부전|전공|\b(?:university|program)\b/i.test(line)&&/^[가-힣a-zA-Z(]/.test(line);
+  if(continuation){let prev=out[out.length-1],m=prev.match(/^(.*?)(\s+\d(?:\.0)?\s+\S+)$/);if(m){out[out.length-1]=m[1]+' '+line+m[2];previousCourse=false;continue;}}
+  out.push(line);previousCourse=start&&/\s\d(?:\.0)?\s+\S+$/.test(line);
+ }return out.join('\n');
+}
+function parseText(text,catalog={},history={},options={}){
+ if(options.ocr&&!options.preprocessed)text=normalizeOCRText(text);
+ const lines=text.split(/\r?\n/);let rows=[], unresolved=[],term='';const knownCodes=options.ocr?new Set(Object.values(catalog||{}).flat().map(c=>String(c).toUpperCase())):null;
  const codeRe=/(?<![A-Za-z0-9])(?:[A-Z]\d{2,5}\.\d{3,6}[A-Z]?|\d{3,4}\.\d{3,4}[A-Z]?)(?![A-Za-z0-9])/gi;
  const gradeRe=/(?:^|\s)([ABCD](?:[+0-])?|F|S|P|U|W)(?=\s|$)/gi;
+ function groupFor(original){return original==='교양'?'교양':['주전공','본전공','전필','전선','전공필수','전공선택'].includes(original)?'경영학':original==='일선'||original==='일반선택'?'일반선택':original==='연전'&&text.includes('기술경영')?'기술경영':'검토 필요';}
  for(let n=0;n<lines.length;n++){
-  const line=lines[n].replace(/\s+/g,' ').trim();const semester=line.match(/(20\d{2})\s*학년도\s*제?\s*([12SW])\s*학기/i);if(semester)term=semester[1]+'-'+semester[2].toUpperCase();const codes=[...line.matchAll(codeRe)];
+  let line=lines[n].replace(/\s+/g,' ').trim(),codeOcrCorrected=false;if(knownCodes)line=line.replace(/(?<![A-Za-z0-9])([A-Za-z0-9]{3,6}\.[A-Za-z0-9]{3,7})(?![A-Za-z0-9])/g,(raw)=>{const upper=raw.toUpperCase();if(knownCodes.has(upper))return raw;let repaired=upper.replace(/O/g,'0').replace(/I/g,'1');if(knownCodes.has(repaired)){codeOcrCorrected=true;return repaired;}return raw;});const semester=line.match(/(20\d{2})\s*학년도\s*제?\s*([12SW])\s*학기/i);if(semester)term=semester[1]+'-'+semester[2].toUpperCase();else if(options.ocr){const ocrSemester=line.match(/(20\d{2})\s*학년도\s*(?:제|A)?\s*([12])\s*학[기7]/i);if(ocrSemester)term=ocrSemester[1]+'-'+ocrSemester[2];else if(/20\d{2}\s*학년도/.test(line))term='';}
+  const codes=[...line.matchAll(codeRe)];
   if(!codes.length){
    const categoryLine=/(?:^|\s)(교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\s+((?:(?!\s(?:교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\s).)+?)\s+(\d(?:\.0)?)\s+([ABCD](?:[+0-])?|[FSPU])(?=\s|$)/gi;
-   for(const m of line.matchAll(categoryLine)){let original=m[1],name=m[2].trim(),grade=m[4].toUpperCase();if(['A','B','C','D'].includes(grade))grade+='0';let group=original==='교양'?'교양':['전필','전선'].includes(original)?'경영학':original==='일선'?'일반선택':original==='연전'&&text.includes('기술경영')?'기술경영':'검토 필요';let row=newCourse(resolveName(name,catalog,history[term]),name,Number(m[3]),grade,original,group);row.term=term;row.codeInferred=!!row.code;rows.push(row);}
+   let count=0;for(const m of line.matchAll(categoryLine)){count++;let original=m[1],name=m[2].trim(),grade=m[4].toUpperCase();if(['A','B','C','D'].includes(grade))grade+='0';let row=newCourse(resolveName(name,catalog,history[term]),name,Number(m[3]),grade,original,groupFor(original));row.term=term;row.codeInferred=!!row.code;row.fromOCR=!!options.ocr;if(options.ocr&&row.credits>6){row.rawCredits=String(row.credits);row.credits='';unresolved.push(n+1);}if(row.code){const names=catalogNames(row.code,catalog),same=names.find(x=>normalizedName(x)===normalizedName(name));if(same){const english=/\(영어(?:강의)?\)/i.test(name.replace(/\s/g,''));row.name=same+(english?'(영어강의)':'');row.nameFromCatalog=true;row.nameCandidates=names;}}rows.push(row);}
+   if(options.ocr&&!count){const m=line.match(/^(교양|전필|전선|일선|연전|부전|복전|복필|복선|연계|교직|설계)\s+(.+?)\s+(\d(?:\.0)?)\s+(\S+)$/);if(m){let original=m[1],name=m[2].trim();const row=newCourse(resolveName(name,catalog,history[term]),name,Number(m[3]),'',original,groupFor(original));row.term=term;row.codeInferred=!!row.code;row.fromOCR=true;row.rawGrade=m[4];if(row.credits>6){row.rawCredits=String(row.credits);row.credits='';}rows.push(row);unresolved.push(n+1);}}
    continue;
   }
   if(codes.length!==1){unresolved.push(n+1);continue;}
-  const code=codes[0];let rest=line.slice(code.index+code[0].length).trim();const grades=[...rest.matchAll(gradeRe)];
-  const grade=grades.length===1?grades[0][1].toUpperCase():'';
+  const code=codes[0],codeValue=code[0].toUpperCase();let rest=line.slice(code.index+code[0].length).trim();const grades=[...rest.matchAll(gradeRe)];let grade=grades.length===1?grades[0][1].toUpperCase():'';if(['A','B','C','D'].includes(grade))grade+='0';
   let before=grades.length===1?rest.slice(0,grades[0].index).trim():rest;
-  let cat=line.match(/주전공|본전공|복수전공|부전공|연합전공|연계전공|전공필수|전공선택|전필|전선|연전|일반선택|일선|교양/);
-  let nums=[...before.matchAll(/(?<![\w.])(?:[0-9]|1[0-2])(?:\.0)?(?![\w.])/g)];
-  let credits=nums.length===1?Number(nums[0][0]):'';
-  let name=before.replace(/(?<![\w.])(?:[0-9]|1[0-2])(?:\.0)?(?![\w.])/g,' ').replace(/주전공|본전공|복수전공|부전공|연합전공|연계전공|전공필수|전공선택|전필|전선|연전|일반선택|일선|교양/g,' ').replace(/\s+/g,' ').trim();
-  let original=cat?cat[0]:'';let group=original==='교양'?'교양':['주전공','본전공','전필','전선','전공필수','전공선택'].includes(original)?'경영학':original==='일선'||original==='일반선택'?'일반선택':original==='연전'&&text.includes('기술경영')?'기술경영':'검토 필요';
-  let row=newCourse(code[0].toUpperCase(),name,credits,grade,original,group);row.term=term;rows.push(row);
+  let cat=line.match(/주전공|본전공|복수전공|부전공|연합전공|연계전공|전공필수|전공선택|전필|전선|연전|복필|복선|복전|부전|일반선택|일선|교양/);
+  let cr=before.match(/(?:^|\s)(\d{1,2}(?:\.0)?)\s*$/);let credits=cr?Number(cr[1]):'';
+  let rawName=cr?before.slice(0,cr.index).trim():before;
+  rawName=rawName.replace(/주전공|본전공|복수전공|부전공|연합전공|연계전공|전공필수|전공선택|전필|전선|연전|복필|복선|복전|부전|일반선택|일선|교양/g,' ').replace(/\s+/g,' ').trim();
+  const names=catalogNames(codeValue,catalog),same=names.find(x=>normalizedName(x)===normalizedName(rawName));let name=names.length?(same||names[0]):rawName;
+  if(/\(영어(?:강의)?\)/i.test(rawName)&&!/\(영어(?:강의)?\)/i.test(name))name+='(영어강의)';
+  let original=cat?cat[0]:'';let row=newCourse(codeValue,name,credits,grade,original,groupFor(original));row.term=term;row.fromOCR=!!options.ocr;row.codeOcrCorrected=codeOcrCorrected;if(options.ocr&&row.credits>6){row.rawCredits=String(row.credits);row.credits='';}if(names.length){row.nameFromCatalog=true;row.nameCandidates=names;row.ocrName=rawName;}rows.push(row);
   if(!grade||credits==='')unresolved.push(n+1);
  }
  const year=text.match(/(?:학번|입학년도|입학연도|입학\s*연도)\s*[:：]?\s*((?:19|20)\d{2})/);
@@ -127,12 +147,13 @@ function audit(rows,year,single,mot,motVersion,catalog={}){
  return {total,liberal,primary,tech,primaryRequired,primaryElective,motRequired,techElective,primaryRequiredRemaining:Math.max(0,required-primaryRequired),primaryElectiveRemaining:Math.max(0,primaryGoal-required-primaryElective),motRequiredRemaining:mot?Math.max(0,21-motRequired):0,motElectiveRemaining:mot?Math.max(0,18-techElective):0,totalRemaining:Math.max(0,130-total),liberalRemaining:Math.max(0,36-liberal),primaryRemaining:Math.max(0,primaryGoal-primary),techRemaining:mot?Math.max(0,39-tech):0,primaryGoal,required,areas,motAreas,unresolved,duplicateCodes,restrictions,gpa,gpaCredits,valid,sameNameMatches,overlapCount};
 }
 // Find already-passed courses that can also fill a required area in the other major.
+function reportedTotal(text){const matches=[...String(text||'').matchAll(/학\s*점\s*(?:합\s*계|총\s*계|[0-9A-Za-z가-힣\s]{0,8})\s*[:：]\s*(\d{2,3}(?:\.\d{1,2})?)/g)].map(m=>Number(m[1])).filter(n=>n>30&&n<=300);return matches.length===1?matches[0]:null;}
 function transcriptHints(text,valid,motEnabled=true){
  const registered=String(text||'').match(/등록\s*(?:한\s*)?(?:정규\s*)?(?:학기\s*수|횟수|회수)\s*[:：]?\s*(\d{1,2})\s*(?:회|학기)?/);
  const terms=new Set();for(const m of String(text||'').matchAll(/(20\d{2})\s*학년도\s*제?\s*([12])\s*학기/g))terms.add(m[1]+'-'+m[2]);
  for(const r of valid||[])if(/^20\d{2}-[12]$/.test(r.term||''))terms.add(r.term);
  const explicit=registered&&Number(registered[1])<=30?Number(registered[1]):null;
- const english=(valid||[]).filter(r=>/\(\s*영어(?:강의)?\s*\)/i.test(r.name||'')&&(['경영학','양쪽 인정'].includes(r.group)||(motEnabled&&r.group==='기술경영')));
+ const english=(valid||[]).filter(r=>/\(영어(?:강의)?\)/i.test(String(r.name||'').replace(/\s/g,''))&&(['경영학','양쪽 인정'].includes(r.group)||(motEnabled&&r.group==='기술경영')));
  return {registered:explicit!==null?explicit:terms.size||null,registrationSource:explicit!==null?'explicit':terms.size?'terms':'unknown',terms:[...terms].sort(),english:english.length,englishNames:english.map(r=>r.name)};
 }
 function overlapCandidates(a,catalog={}){
@@ -162,6 +183,6 @@ function plan(audit,terms,cap,majorCap){
  for(const task of tasks){const isMajor=['경영학','기술경영'].includes(task.group);let slot=result.find(t=>t.credits+task.credits<=cap&&t.major+(isMajor?task.credits:0)<=majorCap);if(!slot)pending.push(task);else{slot.tasks.push(task);slot.credits+=task.credits;if(isMajor)slot.major+=task.credits;}}
  return {terms:result,pending,generated:tasks};
 }
-root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates,transcriptHints};
+root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates,transcriptHints,catalogNames,normalizeOCRText,reportedTotal};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.GradEngine;
 })(typeof window!=='undefined'?window:globalThis);
