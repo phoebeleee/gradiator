@@ -127,6 +127,14 @@ function audit(rows,year,single,mot,motVersion,catalog={}){
  return {total,liberal,primary,tech,primaryRequired,primaryElective,motRequired,techElective,primaryRequiredRemaining:Math.max(0,required-primaryRequired),primaryElectiveRemaining:Math.max(0,primaryGoal-required-primaryElective),motRequiredRemaining:mot?Math.max(0,21-motRequired):0,motElectiveRemaining:mot?Math.max(0,18-techElective):0,totalRemaining:Math.max(0,130-total),liberalRemaining:Math.max(0,36-liberal),primaryRemaining:Math.max(0,primaryGoal-primary),techRemaining:mot?Math.max(0,39-tech):0,primaryGoal,required,areas,motAreas,unresolved,duplicateCodes,restrictions,gpa,gpaCredits,valid,sameNameMatches,overlapCount};
 }
 // Find already-passed courses that can also fill a required area in the other major.
+function transcriptHints(text,valid,motEnabled=true){
+ const registered=String(text||'').match(/등록\s*(?:한\s*)?(?:정규\s*)?(?:학기\s*수|횟수|회수)\s*[:：]?\s*(\d{1,2})\s*(?:회|학기)?/);
+ const terms=new Set();for(const m of String(text||'').matchAll(/(20\d{2})\s*학년도\s*제?\s*([12])\s*학기/g))terms.add(m[1]+'-'+m[2]);
+ for(const r of valid||[])if(/^20\d{2}-[12]$/.test(r.term||''))terms.add(r.term);
+ const explicit=registered&&Number(registered[1])<=30?Number(registered[1]):null;
+ const english=(valid||[]).filter(r=>/\(\s*영어(?:강의)?\s*\)/i.test(r.name||'')&&(['경영학','양쪽 인정'].includes(r.group)||(motEnabled&&r.group==='기술경영')));
+ return {registered:explicit!==null?explicit:terms.size||null,registrationSource:explicit!==null?'explicit':terms.size?'terms':'unknown',terms:[...terms].sort(),english:english.length,englishNames:english.map(r=>r.name)};
+}
 function overlapCandidates(a,catalog={}){
  if(!a||a.error||!a.motAreas||!a.motAreas.length)return [];
  return a.valid.flatMap(r=>{
@@ -154,6 +162,6 @@ function plan(audit,terms,cap,majorCap){
  for(const task of tasks){const isMajor=['경영학','기술경영'].includes(task.group);let slot=result.find(t=>t.credits+task.credits<=cap&&t.major+(isMajor?task.credits:0)<=majorCap);if(!slot)pending.push(task);else{slot.tasks.push(task);slot.credits+=task.credits;if(isMajor)slot.major+=task.credits;}}
  return {terms:result,pending,generated:tasks};
 }
-root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates};
+root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates,transcriptHints};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.GradEngine;
 })(typeof window!=='undefined'?window:globalThis);
