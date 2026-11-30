@@ -21,8 +21,8 @@ def main():
     ensure_browser_assets()
     st.set_page_config(page_title='졸업 에이전트', page_icon='🎓', layout='wide', initial_sidebar_state='collapsed')
     st.markdown('<style>header[data-testid="stHeader"] {visibility:hidden} .block-container {padding: 1rem 1rem 2rem; max-width: 1500px}</style>', unsafe_allow_html=True)
-    html = (Path(__file__).parent / 'client' / 'index.html').read_text(encoding='utf-8')
-    components.html(html, height=2200, scrolling=True)
+    from secure_embed import render_secure_screen
+    components.html(render_secure_screen(), height=2200, scrolling=True)
 
 
 if __name__ == '__main__':
