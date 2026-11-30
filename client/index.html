@@ -8,7 +8,7 @@
 </style></head><body><div class="shell">
 
 <section class="hero"><h1>고개를 들어, 졸업하자!!!!</h1><p>그래도 나...졸업할 수 있겠지? 이수 현황을 확인하고 다음 학기를 계획해 보세요.</p></section>
-<div class="banner">🔒 개인별 성적내역을 포함해 입력하신 정보는 브라우저 안에서 처리하며, 다른 기기에 저장/동기화되지 않습니다. <strong>공식 졸업사정 결과가 아닙니다.</strong></div>
+<div class="banner">🔒 PDF 분석과 입력값 계산은 브라우저에서 이루어지며, 이 앱은 다른 기기에 입력값을 자동 저장하거나 동기화하지 않습니다. <strong>공식 졸업사정 결과가 아닙니다.</strong><div class="muted">Streamlit 호스팅 화면에서는 외부 분석 도구와 접속 정보가 사용될 수 있습니다. 호스팅 환경과 브라우저 확장 프로그램까지 포함해 정보 유출이 없다고 보장할 수는 없습니다.</div></div>
 <nav class="tabs" aria-label="메뉴"><button class="active" data-tab="home">졸업 현황</button><button data-tab="checks">추가 졸업요건</button><button data-tab="planning">학기별 계획</button><button data-tab="gpa">평점 계산</button></nav>
 <section id="home">
 <div class="panel"><h2>개인별 성적내역 업로드하기</h2><p class="sub">마이스누에서 출력한 개인별 성적내역 PDF를 선택하면 브라우저에서 분석합니다.</p><p class="muted">개인별 성적내역 업로드: <a href="https://shine.snu.ac.kr/mysnu/subIndex_haksa.html?_portal=S%7C03%7CS030101%7Cko" target="_blank" rel="noopener noreferrer">마이스누 학생서비스 → 수업/성적</a> → 성적 → 나의성적 → 우측 상단 ‘성적출력’ → PDF로 저장</p><div class="controls"><div class="field"><label for="pdf">개인별 성적내역 PDF</label><input class="file" id="pdf" type="file" accept="application/pdf,.pdf"></div><button id="analyze" class="btn">개인별 성적내역 분석</button><button id="sampleA" class="btn secondary">가상 학생 A</button><button id="sampleB" class="btn secondary">가상 학생 B</button><button id="reset" class="btn danger">모두 지우기</button></div><div id="importStatus" class="muted" role="status">실제 학생 정보가 없는 가상 사례로 먼저 확인할 수 있습니다.</div><details id="rawDetails" class="hidden"><summary>읽어낸 원문과 누락 가능 줄 보기</summary><div id="rawWarnings" class="muted"></div><pre id="rawText"></pre></details></div>
