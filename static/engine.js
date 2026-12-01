@@ -153,6 +153,24 @@ function plan(audit,terms,cap,majorCap){
  for(const task of tasks){const isMajor=['경영학','기술경영'].includes(task.group);let slot=result.find(t=>t.credits+task.credits<=cap&&t.major+(isMajor?task.credits:0)<=majorCap);if(!slot)pending.push(task);else{slot.tasks.push(task);slot.credits+=task.credits;if(isMajor)slot.major+=task.credits;}}
  return {terms:result,pending,generated:tasks};
 }
-root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates,transcriptHints,catalogNames,reportedTotal};
+function graduationSummary(a,options={}){
+ if(!a||a.error||!options.hasCourses)return {status:'unknown',term:null,reason:'개인별 성적내역을 분석해 주세요.'};
+ const unknown=[];let failed=false;
+ if(a.totalRemaining||a.liberalRemaining||a.primaryRemaining||a.primaryRequiredRemaining||a.primaryElectiveRemaining||a.areas.some(x=>x.missing))failed=true;
+ if(options.mot){if(a.motUnknown)unknown.push('기술경영 적용 기준');else if(a.techRemaining||a.motRequiredRemaining||a.motElectiveRemaining||a.motAreas.some(x=>x.missing))failed=true;}
+ if(a.unresolved.length||a.duplicateCodes.length||a.valid.some(r=>r.group==='검토 필요'))unknown.push('과목 및 이수구분');
+ if(options.reportedTotal!==null&&options.reportedTotal!==undefined&&Math.abs(a.total-options.reportedTotal)>.01)unknown.push('성적내역 합계');
+ if(a.restrictions.length||a.overlapCount>3)unknown.push('전공 인정 제한');
+ if(a.sameNameMatches.length)unknown.push('같은 이름 과목 별도 인정');
+ if(a.overlapCount&&a.valid.some(r=>r.group==='양쪽 인정'&&!r.overlapApplied))unknown.push('중복인정 신청');
+ const ext=options.external||{};if(ext.fail)failed=true;if(ext.unknown)unknown.push('추가 졸업요건');
+ let term=null,plannedCredits=null;
+ if(!a.motUnknown&&!a.unresolved.length&&!a.duplicateCodes.length&&!(options.reportedTotal!==null&&options.reportedTotal!==undefined&&Math.abs(a.total-options.reportedTotal)>.01)){
+  const terms=semesters(options.today,40),p=plan(a,terms,21,21);plannedCredits=p.generated.reduce((n,t)=>n+t.credits,0);
+  if(!p.pending.length){const last=p.terms.reduce((n,t,i)=>t.tasks.length?i:n,-1);if(last>=0)term=terms[last];else{let d=new Date(options.today),y=d.getFullYear(),m=d.getMonth()+1,s=m>=3&&m<=8?1:2;if(m<3)y--;term=`${y}년 ${s}학기`;}}
+ }
+ return {status:failed?'fail':unknown.length?'unknown':'pass',term,plannedCredits,reason:failed?'아직 충족하지 않은 요건이 있습니다.':unknown.length?'확인 필요: '+unknown.join(' · '):'입력된 요건을 충족했습니다.',unknown};
+}
+root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates,transcriptHints,catalogNames,reportedTotal,graduationSummary};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.GradEngine;
 })(typeof window!=='undefined'?window:globalThis);
