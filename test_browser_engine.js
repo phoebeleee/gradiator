@@ -14,3 +14,12 @@ assert.equal(E.audit([E.newCourse('M2649.001200','경제원론 2',3,'A0','연합
 assert.deepEqual(E.semesters('2026-08-31T12:00:00',2),['2026년 2학기','2027년 1학기']);const plan=E.plan(a,['1','2'],18,12);plan.terms.forEach(t=>{assert.ok(t.credits<=18);assert.ok(t.major<=12)});
 assert.equal(X.examResult('general','toeic','900','2027-03-02','2027','1').state,'pass');
 console.log('personal record parsing, old format rejection, credit audit, GPA, overlap and planning: passed');
+const complete={total:130,totalRemaining:0,liberalRemaining:0,primaryRemaining:0,primaryRequiredRemaining:0,primaryElectiveRemaining:0,techRemaining:0,motRequiredRemaining:0,motElectiveRemaining:0,areas:[],motAreas:[],unresolved:[],duplicateCodes:[],valid:[],restrictions:[],overlapCount:0,sameNameMatches:[]};
+const info={today:'2026-12-01T12:00:00',hasCourses:true,mot:true,reportedTotal:null,external:{fail:false,unknown:false}};
+let summary=E.graduationSummary(complete,info);assert.equal(summary.status,'pass');assert.equal(summary.term,'2026년 2학기');
+summary=E.graduationSummary({...complete,totalRemaining:42},{...info,external:{fail:false,unknown:true}});assert.equal(summary.status,'fail');assert.equal(summary.term,'2027년 2학기');assert.equal(summary.plannedCredits,42);
+summary=E.graduationSummary(complete,{...info,external:{fail:false,unknown:true}});assert.equal(summary.status,'unknown');
+summary=E.graduationSummary({...complete,motUnknown:true},info);assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
+summary=E.graduationSummary({...complete,total:128},{...info,reportedTotal:130});assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
+summary=E.graduationSummary(complete,{...info,hasCourses:false});assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
+console.log('graduation summary uses 21-credit terms and distinguishes unconfirmed requirements: passed');
