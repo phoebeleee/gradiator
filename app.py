@@ -20,7 +20,14 @@ def ensure_browser_assets():
 def main():
     ensure_browser_assets()
     st.set_page_config(page_title='졸업 에이전트', page_icon='🎓', layout='wide', initial_sidebar_state='collapsed')
-    st.markdown('<style>header[data-testid="stHeader"] {visibility:hidden} .block-container {padding:0;max-width:none}</style>', unsafe_allow_html=True)
+    st.markdown(
+        '<style>'
+        'header[data-testid="stHeader"] {visibility:hidden}'
+        '[data-testid="stMainBlockContainer"] {padding:0;max-width:none}'
+        '[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {gap:0}'
+        '</style>',
+        unsafe_allow_html=True,
+    )
     from secure_embed import render_secure_screen
     components.html(render_secure_screen(), height=2200, scrolling=True)
 
