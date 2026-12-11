@@ -30,13 +30,28 @@ body.analysis-background{background:linear-gradient(180deg,#edf6f9 0%,#f8fcfd 34
 .unmet-requirements ul{margin:6px 0 0;padding-left:1.3em}
 .unmet-requirements li+li{margin-top:4px}
 .unmet-requirements p{margin:8px 0 0}
+.sample-transcript-action{margin-top:8px}
+.sample-transcript{width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;border:0;border-radius:15px;padding:24px;background:#fff;color:var(--ink);box-shadow:0 12px 48px #17262930}
+.sample-transcript::backdrop{background:#17262965}
+.sample-transcript-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sample-transcript-header h2{margin:0;font-size:20px}
+.sample-transcript-meta,.sample-transcript-totals{display:flex;flex-wrap:wrap;gap:8px 20px;margin:12px 0}
+.sample-transcript-meta div,.sample-transcript-totals div{display:flex;gap:6px;align-items:baseline}
+.sample-transcript dt{color:var(--muted);font-size:13px}
+.sample-transcript dd{margin:0;font-weight:650}
+.sample-transcript table{min-width:560px}
+.sample-transcript th{background:#f2f6f6}
+.sample-transcript td:not(.course-name){white-space:nowrap}
+.sample-transcript-totals{margin-bottom:0;padding:10px 12px;border-radius:8px;background:#f2f6f6}
+@media(max-width:520px){.sample-transcript{padding:16px}.sample-transcript-header h2{font-size:18px}}
 </style></head><body><div class="shell">
 
 <section class="hero"><h1>고개를 들어, 졸업하자!!!!</h1><p>그래도 나...졸업할 수 있겠지? 이수 현황을 확인하고 다음 학기를 계획해 보세요.</p></section>
 <details class="banner security-details"><summary>🔒 보안 관련-- 안심하세요!</summary><div class="security-content">PDF 분석과 입력값 계산은 브라우저에서 이루어지며, 이 앱은 다른 기기에 입력값을 자동 저장하거나 동기화하지 않습니다. <strong>공식 졸업사정 결과가 아닙니다.</strong><div class="muted">성적내역 화면은 별도 공간에서 실행되며 화면 안의 외부 네트워크 연결을 차단합니다. Streamlit 호스팅 화면은 접속 정보를 수집할 수 있습니다.</div><div id="networkProtection" class="muted" role="status">보호 화면의 연결 차단을 확인하는 중입니다.</div></div></details>
 <nav class="tabs" aria-label="메뉴"><button class="active" data-tab="home">졸업 현황</button><button data-tab="checks">추가 졸업요건</button><button data-tab="planning">학기별 계획 배분하기</button><button data-tab="gpa">평점 계산</button></nav>
 <section id="home">
-<div class="two upload-save-grid"><div class="panel"><h2>개인별 성적내역 업로드하기</h2><p class="sub">마이스누에서 출력한 개인별 성적내역 PDF를 선택하면 브라우저에서 분석합니다.</p><p class="muted">개인별 성적내역 업로드: <a href="https://shine.snu.ac.kr/mysnu/subIndex_haksa.html?_portal=S%7C03%7CS030101%7Cko" target="_blank" rel="noopener noreferrer">마이스누 학생서비스 → 수업/성적</a> → 성적 → 나의성적 → 우측 상단 ‘성적출력’ → PDF로 저장</p><div class="controls"><div class="field"><label for="pdf">개인별 성적내역 PDF</label><input class="file" id="pdf" type="file" accept="application/pdf,.pdf"></div><button id="analyze" class="btn">개인별 성적내역 분석</button><button id="sampleA" class="btn secondary">가상 학생 A</button><button id="sampleB" class="btn secondary">가상 학생 B</button><button id="reset" class="btn danger">모두 지우기</button></div><div id="importStatus" class="muted" role="status">실제 학생 정보가 없는 가상 사례로 먼저 확인할 수 있습니다.</div><details id="rawDetails" class="hidden"><summary>읽어낸 원문과 누락 가능 줄 보기</summary><div id="rawWarnings" class="muted"></div><pre id="rawText"></pre></details></div>
+<div class="two upload-save-grid"><div class="panel"><h2>개인별 성적내역 업로드하기</h2><p class="sub">마이스누에서 출력한 개인별 성적내역 PDF를 선택하면 브라우저에서 분석합니다.</p><p class="muted">개인별 성적내역 업로드: <a href="https://shine.snu.ac.kr/mysnu/subIndex_haksa.html?_portal=S%7C03%7CS030101%7Cko" target="_blank" rel="noopener noreferrer">마이스누 학생서비스 → 수업/성적</a> → 성적 → 나의성적 → 우측 상단 ‘성적출력’ → PDF로 저장</p><div class="controls"><div class="field"><label for="pdf">개인별 성적내역 PDF</label><input class="file" id="pdf" type="file" accept="application/pdf,.pdf"></div><button id="analyze" class="btn">개인별 성적내역 분석</button><button id="sampleA" class="btn secondary">가상 학생 A</button><button id="sampleB" class="btn secondary">가상 학생 B</button><button id="reset" class="btn danger">모두 지우기</button></div><div id="importStatus" class="muted" role="status">실제 학생 정보가 없는 가상 사례로 먼저 확인할 수 있습니다.</div>
+<button id="showSampleTranscript" class="btn secondary small sample-transcript-action hidden" type="button" aria-haspopup="dialog" aria-controls="sampleTranscript">성적표 보기</button><details id="rawDetails" class="hidden"><summary>읽어낸 원문과 누락 가능 줄 보기</summary><div id="rawWarnings" class="muted"></div><pre id="rawText"></pre></details></div>
 <div class="panel"><h2>분석 계획 저장하기</h2><p class="sub">이수 과목, 졸업요건 입력값, 학기별 배정을 기기에 파일로 저장해 나중에 이어서 볼 수 있습니다.</p>
 <div class="row">
 <button id="saveData" class="btn secondary">분석 계획 다운로드</button>
@@ -58,5 +73,22 @@ body.analysis-background{background:linear-gradient(180deg,#edf6f9 0%,#f8fcfd 34
 <section id="gpa" class="hidden"><div class="panel"><h2>목표 평점 계산</h2><p class="sub">현재 과목표의 평점을 참고값으로 사용합니다. 개인별 성적내역의 공식 평점과 일치하는지 확인하세요.</p><div id="gpaInfo"></div><button id="useGpa" class="btn secondary">과목표의 참고 평점 사용</button><div class="controls"><div class="field"><label for="currentGpa">현재 평점</label><input id="currentGpa" type="number" min="0" max="4.3" step="0.01" placeholder="예: 3.50"></div><div class="field"><label for="gpaCredit">평점 반영 학점</label><input id="gpaCredit" type="number" min="0" max="300" step="1" placeholder="예: 60"></div><div class="field"><label for="targetGpa">목표 평점</label><input id="targetGpa" type="number" min="0" max="4.3" step="0.01" value="3.8"></div><div class="field"><label for="futureCredits">앞으로 수강할 평점 반영 학점</label><input id="futureCredits" type="number" min="1" max="300" step="1" value="30"></div></div><div id="gpaResult" class="notice">현재 평점과 반영 학점을 입력해 주세요.</div><p class="muted">S/P/U와 재수강, 성적 대체는 자동 확정하지 않습니다. 이 화면은 정해진 계산을 제공하며 자유 대화형 AI는 아닙니다.</p></div></section>
 <div class="foot">계산 기준은 입력된 과목과 확인된 기준에 한정됩니다. 정보는 브라우저 메모리에서 처리되며 페이지를 닫으면 현재 작업이 사라집니다.</div>
 </div>
+<dialog id="sampleTranscript" class="sample-transcript" aria-labelledby="sampleTranscriptTitle">
+<div class="sample-transcript-header"><h2 id="sampleTranscriptTitle"></h2><button id="closeSampleTranscript" class="btn secondary small" type="button" autofocus>닫기</button></div>
+<p class="sub">분석에 사용한 가상 학생의 성적표 예시입니다.</p>
+<dl class="sample-transcript-meta">
+<div><dt>입학연도</dt><dd id="sampleTranscriptYear"></dd></div>
+<div><dt>주전공</dt><dd>경영학과</dd></div>
+<div><dt>연합전공</dt><dd>기술경영</dd></div>
+<div><dt>기술경영 적용 기준</dt><dd id="sampleTranscriptRule"></dd></div>
+</dl>
+<div class="tablewrap" role="region" aria-label="학기별 과목 성적" tabindex="0">
+<table><thead><tr><th scope="col">수강학기</th><th scope="col">과목번호</th><th scope="col">과목명</th><th scope="col">이수구분</th><th scope="col">학점</th><th scope="col">성적</th><th scope="col">분석 인정 구분</th></tr></thead><tbody id="sampleTranscriptRows"></tbody></table>
+</div>
+<dl class="sample-transcript-totals">
+<div><dt>총 취득 학점</dt><dd id="sampleTranscriptCredits"></dd></div>
+<div><dt>평점 평균</dt><dd id="sampleTranscriptGpa"></dd></div>
+</dl>
+</dialog>
 <!-- SECURE_BOOTSTRAP -->
 </body></html>
