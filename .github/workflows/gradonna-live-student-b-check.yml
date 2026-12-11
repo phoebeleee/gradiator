@@ -1,0 +1,118 @@
+name: Verify Gradonna student B save and restore on the public app
+on:
+  push:
+    branches:
+      - qa-gradonna-live-plan-20261211
+permissions: {}
+jobs:
+  round-trip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Test the live public app in an isolated Chrome session
+        run: |
+          npm install --no-audit --no-fund --no-package-lock --no-save playwright@1.56.1
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { mkdtemp, readFile, rm } = require('node:fs/promises');
+          const { join } = require('node:path');
+          const { tmpdir } = require('node:os');
+          const { chromium } = require('playwright');
+
+          async function openApp(page) {
+            await page.goto('https://gradonna.streamlit.app/', { waitUntil: 'domcontentloaded' });
+            const hosted = page.frameLocator('iframe[title="streamlitApp"]');
+            const app = hosted.frameLocator('iframe[title="st.iframe"]')
+              .frameLocator('iframe[title="보호된 성적내역 화면"]');
+            await app.getByRole('button', { name: '가상 학생 B', exact: true }).waitFor({ timeout: 50000 });
+            return app;
+          }
+
+          function button(app, name) {
+            return app.getByRole('button', { name, exact: true });
+          }
+
+          async function readMarketingRecognition(app) {
+            await app.locator('summary').filter({ hasText: /^이수 과목$/ }).click();
+            const row = app.locator('#courseRows tr:has(input[data-field="code"][value="251.321"])');
+            assert.equal(await row.locator('input[data-field="name"]').inputValue(), '마케팅관리');
+            return row.locator('select[data-field="group"]').inputValue();
+          }
+
+          function schedule(app) {
+            return app.locator('#planGrid select[data-task], #pending select[data-task]').evaluateAll(selects =>
+              selects.map(select => [
+                select.id,
+                select.closest('.task').querySelector('.task-title').innerText,
+                select.selectedOptions[0].textContent,
+                select.closest('.term')?.querySelector('h3')?.textContent ?? '미배정',
+              ]).sort((left, right) => left[0].localeCompare(right[0])));
+          }
+
+          (async () => {
+            const dir = await mkdtemp(join(tmpdir(), 'gradonna-plan-'));
+            let browser;
+            try {
+              browser = await chromium.launch({ channel: 'chrome', headless: true });
+              const saveContext = await browser.newContext({ acceptDownloads: true });
+              const savePage = await saveContext.newPage();
+              const source = await openApp(savePage);
+              await button(source, '가상 학생 B').click();
+              const beforeRecognition = await readMarketingRecognition(source);
+              assert.equal(beforeRecognition, '양쪽 인정');
+              await button(source, '학기별 계획 배분하기').click();
+              const original = await schedule(source);
+              await source.locator('#termCount').selectOption('6');
+              await source.locator('#task-0').selectOption('1');
+              await source.locator('#task-1').selectOption('pending');
+              const expected = await schedule(source);
+              for (const index of [0, 1]) {
+                assert.notEqual(original[index][2], expected[index][2]);
+                assert.equal(expected[index][2], expected[index][3]);
+              }
+              await button(source, '졸업 현황').click();
+              const [download] = await Promise.all([
+                savePage.waitForEvent('download', { timeout: 20000 }),
+                button(source, '분석 계획 다운로드').click(),
+              ]);
+              const filename = download.suggestedFilename();
+              assert.equal(filename, 'graduation-plan.json');
+              const file = join(dir, filename);
+              await download.saveAs(file);
+              const saved = JSON.parse(await readFile(file, 'utf8'));
+              assert.deepEqual(saved.overrides, { 0: '1', 1: 'pending' });
+              assert.equal(saved.limits.termCount, '6');
+              const savedMarketing = saved.courses.find(course => course.code === '251.321');
+              assert.equal(savedMarketing.name, '마케팅관리');
+              assert.equal(savedMarketing.group, '양쪽 인정');
+              await saveContext.close();
+
+              const restoreContext = await browser.newContext();
+              const restorePage = await restoreContext.newPage();
+              const target = await openApp(restorePage);
+              assert.equal(await target.locator('#restoreFilename').innerText(), '선택한 파일 없음');
+              const [chooser] = await Promise.all([
+                restorePage.waitForEvent('filechooser', { timeout: 20000 }),
+                target.locator('label[for="restoreData"]').click(),
+              ]);
+              await chooser.setFiles(file);
+              await target.getByText('저장한 과목과 학기별 계획을 불러왔습니다.', { exact: true })
+                .waitFor({ timeout: 15000 });
+              assert.equal(await target.locator('#restoreFilename').innerText(), filename);
+              const restoredRecognition = await readMarketingRecognition(target);
+              assert.equal(restoredRecognition, '양쪽 인정');
+              await button(target, '학기별 계획 배분하기').click();
+              assert.equal(await target.locator('#termCount').inputValue(), '6');
+              assert.deepEqual(await schedule(target), expected);
+              console.log(JSON.stringify({
+                filename, assignments: expected.length, terms: 6,
+                marketing: { course: savedMarketing.name, before: beforeRecognition, saved: savedMarketing.group, restored: restoredRecognition },
+                moves: expected.slice(0, 2).map((plan, index) => [plan[1], original[index][2], plan[2]]),
+              }));
+              await restoreContext.close();
+            } finally {
+              if (browser) await browser.close();
+              await rm(dir, { recursive: true, force: true });
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
