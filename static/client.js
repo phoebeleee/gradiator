@@ -53,6 +53,41 @@ function toggleSampleTranscript(open){
  $('sampleTranscript').classList.toggle('hidden',!open);
  $('showSampleTranscript').setAttribute('aria-expanded',String(open));
  if(open)$('sampleTranscriptTitle').focus();
+ else $('sampleTranscriptPopupStatus').textContent='';
+}
+function openSampleTranscript(){
+ let popup;
+ try{
+  popup=window.open('','_blank','popup,width=880,height=660');
+  if(popup){
+   popup.opener=null;
+   const doc=popup.document;
+   doc.documentElement.lang='ko';
+   doc.title=$('sampleTranscriptTitle').textContent;
+   const viewport=doc.createElement('meta');
+   viewport.name='viewport';
+   viewport.content='width=device-width, initial-scale=1';
+   const policy=doc.createElement('meta');
+   policy.httpEquiv='Content-Security-Policy';
+   policy.content="default-src 'none'; style-src 'unsafe-inline'";
+   const styles=doc.createElement('style');
+   styles.textContent=$('screenStyles').textContent;
+   doc.head.append(policy,viewport,styles);
+   const transcript=doc.importNode($('sampleTranscript'),true);
+   transcript.classList.remove('hidden');
+   doc.body.className='sample-transcript-window';
+   doc.body.append(transcript);
+   doc.getElementById('closeSampleTranscript').addEventListener('click',()=>popup.close());
+   popup.addEventListener('keydown',ev=>{if(ev.key==='Escape')popup.close();});
+   doc.getElementById('sampleTranscriptTitle').focus();
+   toggleSampleTranscript(false);
+   return;
+  }
+ }catch{
+  popup?.close();
+ }
+ $('sampleTranscriptPopupStatus').textContent='팝업을 열 수 없어 아래에 성적표를 표시했습니다.';
+ toggleSampleTranscript(true);
 }
 function clearSampleTranscript(){
  toggleSampleTranscript(false);
@@ -145,7 +180,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()
 }));
 $('sampleA').addEventListener('click',()=>loadSample('A'));
 $('sampleB').addEventListener('click',()=>loadSample('B'));
-$('showSampleTranscript').addEventListener('click',()=>toggleSampleTranscript($('sampleTranscript').classList.contains('hidden')));
+$('showSampleTranscript').addEventListener('click',openSampleTranscript);
 $('closeSampleTranscript').addEventListener('click',()=>{
  toggleSampleTranscript(false);
  $('showSampleTranscript').focus();
