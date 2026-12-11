@@ -122,7 +122,7 @@ function addEnrolledRow(course={}){
  row.className='enrolled-course';
  row.innerHTML=`<div class="field"><label for="${id}-group">전공 선택</label><select id="${id}-group" data-enrolled="group" required></select></div>
  <div class="field"><label for="${id}-name">과목명 (선택)</label><input id="${id}-name" data-enrolled="name" type="text"></div>
- <div class="field"><label for="${id}-credits">학점</label><input id="${id}-credits" data-enrolled="credits" type="number" min="0.5" max="12" step="0.5" required></div>
+ <div class="field"><label for="${id}-credits">학점</label><input id="${id}-credits" data-enrolled="credits" type="number" min="1" max="12" step="1" inputmode="numeric" required></div>
  <button class="del" type="button" data-remove-enrolled aria-label="수강 중 과목 삭제">삭제</button>`;
  const select=row.querySelector('select');
  fillEnrolledGroups(select,availableEnrolledGroups(),course.group??'');
@@ -134,14 +134,14 @@ function addEnrolledRow(course={}){
 function updateEnrolledSubmit(){
  $('applyEnrolledCourses').disabled=!$('enrolledCourseRows').children.length&&!state.enrolledCourses.length;
 }
-function setEnrolledCourses(courses=[]){
+function setEnrolledCourses(courses=[],drafts=courses){
  state.enrolledCourses=courses;
  $('enrolledCourseRows').replaceChildren();
- for(const course of courses)addEnrolledRow(course);
+ for(const course of drafts)addEnrolledRow(course);
  $('enrolledStatus').textContent='';
  updateEnrolledSubmit();
 }
-function validEnrolledCourse(course){
+function validSavedEnrolledCourse(course){
  return course&&Object.hasOwn(enrolledGroupLabels,course.group)&&typeof course.name==='string'&&typeof course.credits==='number'&&Number.isInteger(course.credits*2)&&course.credits>=0.5&&course.credits<=12;
 }
 function renderEnrolledProjection(a,unavailable){
@@ -262,6 +262,9 @@ $('enrolledCourseRows').addEventListener('click',ev=>{
  markEnrolledDraft();
  $('addEnrolledCourse').focus();
 });
+$('enrolledCourseForm').addEventListener('invalid',ev=>{
+ if(ev.target.dataset.enrolled==='credits')$('enrolledStatus').textContent='학점은 1~12 사이의 정수로 입력해 주세요.';
+},true);
 $('enrolledCourseForm').addEventListener('submit',ev=>{
  ev.preventDefault();
  const courses=Array.from($('enrolledCourseRows').children,row=>({
@@ -270,8 +273,8 @@ $('enrolledCourseForm').addEventListener('submit',ev=>{
   credits:row.querySelector('[data-enrolled="credits"]').valueAsNumber,
  }));
  const groups=availableEnrolledGroups();
- if(!courses.every(course=>validEnrolledCourse(course)&&groups.includes(course.group))){
-  $('enrolledStatus').textContent='전공을 다시 선택하고 과목당 학점을 확인해 주세요.';
+ if(!courses.every(course=>groups.includes(course.group)&&E.validEnrolledCredits(course.credits))){
+  $('enrolledStatus').textContent='전공을 다시 선택하고 과목당 정수 학점을 확인해 주세요.';
   return;
  }
  const changed=JSON.stringify(courses)!==JSON.stringify(state.enrolledCourses);
@@ -340,7 +343,10 @@ $('restoreData').addEventListener('change',async ev=>{
    throw new Error('이 앱에서 저장한 분석 계획 파일을 선택해 주세요.');
   }
   const enrolled=d.enrolledCourses===undefined?[]:d.enrolledCourses;
-  if(!Array.isArray(enrolled)||!enrolled.every(validEnrolledCourse))throw new Error('수강 중 과목의 저장 형식을 확인해 주세요.');
+  if(!Array.isArray(enrolled)||!enrolled.every(validSavedEnrolledCourse))throw new Error('수강 중 과목의 저장 형식을 확인해 주세요.');
+  const enrolledDrafts=enrolled.map(({group,name,credits})=>({group,name:name.trim(),credits}));
+  const enrolledForAudit=enrolledDrafts.filter(course=>E.validEnrolledCredits(course.credits));
+  const hasFractionalCredits=enrolledForAudit.length!==enrolledDrafts.length;
   const rows=d.courses.map(r=>{
    if(!r||typeof r!=='object'||!options.includes(r.group))throw new Error('과목 자료 형식이 올바르지 않습니다.');
    const row=E.newCourse(String(r.code||''),String(r.name||''),r.credits??'',String(r.grade||''),String(r.original||''),r.group);
@@ -362,7 +368,8 @@ $('restoreData').addEventListener('change',async ev=>{
   $('mot').value=d.mot?'yes':'no';
   $('motRule').value=d.motRule;
   stateFromControls();
-  setEnrolledCourses(enrolled.map(({group,name,credits})=>({group,name:name.trim(),credits})));
+  setEnrolledCourses(enrolledForAudit,enrolledDrafts);
+  if(hasFractionalCredits)$('enrolledStatus').textContent='소수 학점으로 저장된 행을 정수로 수정한 뒤 입력해 주세요.';
   window.GradExternal.setValues(d.external||{});
   state.regHints=d.transcriptHints?.registration||null;
   state.englishAuto=!!d.transcriptHints?.englishAuto;
@@ -371,13 +378,13 @@ $('restoreData').addEventListener('change',async ev=>{
   for(const id of ['cap','majorCap','termCount']){
    if(d.limits?.[id]!==undefined)$(id).value=String(d.limits[id]);
   }
-  if(d.overrides&&typeof d.overrides==='object'){
+  if(!hasFractionalCredits&&d.overrides&&typeof d.overrides==='object'){
    for(const [index,term] of Object.entries(d.overrides)){
     if(/^\d+$/.test(index)&&(term==='pending'||/^\d+$/.test(String(term))))state.overrides[index]=String(term);
    }
   }
   refresh();
-  $('saveStatus').textContent='저장한 과목과 학기별 계획을 불러왔습니다.';
+  $('saveStatus').textContent=hasFractionalCredits?'저장한 과목을 불러왔습니다. 소수 학점을 제외하고 학기 배정을 다시 계산했습니다.':'저장한 과목과 학기별 계획을 불러왔습니다.';
  }catch(err){
   if(request===restoreRequest)$('saveStatus').textContent='분석 계획을 불러오지 못했습니다. '+err.message;
  }
