@@ -3,9 +3,11 @@
 const E=window.GradEngine, $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number.isInteger(n)?String(n):Number(n).toFixed(1);
-const state={courses:[],year:2024,single:false,mot:true,motRule:'unknown',overrides:{},audit:null,regHints:null,englishAuto:false,registeredAuto:false,reportedTotal:null,activeTab:'home',analyzing:false};
+const state={courses:[],enrolledCourses:[],year:2024,single:false,mot:true,motRule:'unknown',overrides:{},audit:null,regHints:null,englishAuto:false,registeredAuto:false,reportedTotal:null,activeTab:'home',analyzing:false};
 const options=['검토 필요','경영학','기술경영','양쪽 인정','교양','일반선택'];
+const enrolledGroupLabels={'경영학':'경영학','기술경영':'기술경영','벤처경영학':'벤처경영학','교양':'기타 · 교양','일반선택':'기타 · 일선'};
 let restoreRequest=0;
+let enrolledRowId=0;
 for(let y=2018;y<=2026;y++)$('year').add(new Option(`${y}학번`,String(y)));$('year').value='2024';
 function sample(which){
  const rows=[
@@ -21,6 +23,7 @@ function sample(which){
 function loadSample(which){
  const rows=sample(which);
  state.courses=rows;
+ setEnrolledCourses();
  $('year').value='2024';
  $('track').value='multi';
  $('mot').value='yes';
@@ -99,9 +102,58 @@ function clearRawTranscript(){
  $('rawDetails').classList.add('hidden');
 }
 function stateFromControls(){state.year=Number($('year').value);state.single=$('track').value==='single';state.mot=$('mot').value==='yes';state.motRule=$('motRule').value;}
-function getAudit(){stateFromControls();let a=E.audit(state.courses,state.year,state.single,state.mot&&state.motRule!=='unknown',state.motRule,window.CourseCatalog||{});if(state.mot&&state.motRule==='unknown')a.motUnknown=true;return a;}
+function getAudit(enrolledCourses=[]){stateFromControls();let a=E.audit(state.courses,state.year,state.single,state.mot&&state.motRule!=='unknown',state.motRule,window.CourseCatalog||{},enrolledCourses);if(state.mot&&state.motRule==='unknown')a.motUnknown=true;return a;}
+function availableEnrolledGroups(){
+ return ['경영학',...(state.mot?['기술경영']:[]),...(!state.single?['벤처경영학']:[]),'교양','일반선택'];
+}
+function fillEnrolledGroups(select,groups,value){
+ const choices=[new Option('선택',''),...groups.map(group=>new Option(enrolledGroupLabels[group],group))];
+ if(value&&!groups.includes(value)){
+  const unavailable=new Option(`${enrolledGroupLabels[value]} · 전공 설정 확인`,value);
+  unavailable.disabled=true;
+  choices.push(unavailable);
+ }
+ select.replaceChildren(...choices);
+ select.value=value;
+}
+function addEnrolledRow(course={}){
+ const id=`enrolled-${++enrolledRowId}`;
+ const row=document.createElement('div');
+ row.className='enrolled-course';
+ row.innerHTML=`<div class="field"><label for="${id}-group">전공 선택</label><select id="${id}-group" data-enrolled="group" required></select></div>
+ <div class="field"><label for="${id}-name">과목명 (선택)</label><input id="${id}-name" data-enrolled="name" type="text"></div>
+ <div class="field"><label for="${id}-credits">학점</label><input id="${id}-credits" data-enrolled="credits" type="number" min="0.5" max="12" step="0.5" required></div>
+ <button class="del" type="button" data-remove-enrolled aria-label="수강 중 과목 삭제">삭제</button>`;
+ const select=row.querySelector('select');
+ fillEnrolledGroups(select,availableEnrolledGroups(),course.group??'');
+ row.querySelector('[data-enrolled="name"]').value=course.name??'';
+ row.querySelector('[data-enrolled="credits"]').value=course.credits??'';
+ $('enrolledCourseRows').append(row);
+ return select;
+}
+function updateEnrolledSubmit(){
+ $('applyEnrolledCourses').disabled=!$('enrolledCourseRows').children.length&&!state.enrolledCourses.length;
+}
+function setEnrolledCourses(courses=[]){
+ state.enrolledCourses=courses;
+ $('enrolledCourseRows').replaceChildren();
+ for(const course of courses)addEnrolledRow(course);
+ $('enrolledStatus').textContent='';
+ updateEnrolledSubmit();
+}
+function validEnrolledCourse(course){
+ return course&&Object.hasOwn(enrolledGroupLabels,course.group)&&typeof course.name==='string'&&typeof course.credits==='number'&&Number.isInteger(course.credits*2)&&course.credits>=0.5&&course.credits<=12;
+}
+function renderEnrolledProjection(a,unavailable){
+ const messages=[];
+ if(a.enrolled.length)messages.push(`${a.enrolled.length}과목 · ${fmt(a.enrolledCredits)}학점을 이번 학기 이수 예상에 반영했습니다.`);
+ if(a.excludedEnrolled.length)messages.push(`이미 이수했거나 중복 입력한 과목은 제외했습니다. ${a.excludedEnrolled.join(', ')}`);
+ if(unavailable)messages.push(`전공 설정과 맞지 않는 ${unavailable}과목은 제외했습니다. 전공을 다시 선택해 입력해 주세요.`);
+ if(a.enrolled.some(row=>row.group==='벤처경영학'))messages.push('벤처경영학 과목은 총학점에 반영됩니다. 벤처경영학 졸업요건은 별도로 확인하세요.');
+ $('enrolledProjection').textContent=messages.join(' ');
+}
 function updateBackground(){
- document.body.classList.toggle('analysis-background',state.activeTab!=='home'||state.analyzing||state.courses.length>0);
+ document.body.classList.toggle('analysis-background',state.activeTab!=='home'||state.analyzing||state.courses.length>0||state.audit?.enrolledCredits>0);
 }
 function renderMotRule(){
  const needsSelection=state.mot&&state.motRule==='unknown';
@@ -110,13 +162,18 @@ function renderMotRule(){
  $('motRuleHint').classList.toggle('hidden',!needsSelection);
 }
 function metric(title,value,sub){return `<div class="metric"><span>${esc(title)}</span><strong>${esc(fmt(value))} <small style="display:inline;font-size:14px">학점</small></strong><small>${esc(sub)}</small></div>`;}
-function renderMetrics(a){$('metrics').innerHTML=metric('총 취득 학점',a.total,`130학점 중 · ${fmt(a.totalRemaining)}학점 남음`)+metric('경영학 전공',a.primary,`${a.primaryGoal}학점 중 · ${fmt(a.primaryRemaining)}학점 남음`)+metric('교양',a.liberal,`36학점 중 · ${fmt(a.liberalRemaining)}학점 남음`)+(state.mot?(a.motUnknown?'<div class="metric"><span>기술경영</span><strong style="font-size:18px">기준 선택 필요</strong><small>선발연도와 경과조치 확인</small></div>':metric('기술경영',a.tech,`39학점 중 · ${fmt(a.techRemaining)}학점 남음`)):'<div class="metric"><span>다전공</span><strong style="font-size:18px">선택 안 함</strong><small>경영학 단일전공 기준 확인</small></div>');}
+function renderMetrics(a){
+ const projected=a.enrolledCredits>0;
+ $('creditProjection').textContent=projected?`현재 취득 ${fmt(a.earnedTotal)}학점과 수강 중 ${fmt(a.enrolledCredits)}학점을 합산한 이수 예상입니다.`:'';
+ $('metrics').innerHTML=metric(projected?'총 이수 예상 학점':'총 취득 학점',a.total,`130학점 중 · ${fmt(a.totalRemaining)}학점 남음`)+metric('경영학 전공',a.primary,`${a.primaryGoal}학점 중 · ${fmt(a.primaryRemaining)}학점 남음`)+metric('교양',a.liberal,`36학점 중 · ${fmt(a.liberalRemaining)}학점 남음`)+(state.mot?(a.motUnknown?'<div class="metric"><span>기술경영</span><strong style="font-size:18px">기준 선택 필요</strong><small>선발연도와 경과조치 확인</small></div>':metric('기술경영',a.tech,`39학점 중 · ${fmt(a.techRemaining)}학점 남음`)):'<div class="metric"><span>다전공</span><strong style="font-size:18px">선택 안 함</strong><small>경영학 단일전공 기준 확인</small></div>');
+}
 function renderGraduationSummary(a){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const k=Object.fromEntries(parts.map(p=>[p.type,p.value]));
- const result=E.graduationSummary(a,{today:`${k.year}-${k.month}-${k.day}T12:00:00`,hasCourses:state.courses.some(r=>r.include),mot:state.mot,reportedTotal:state.reportedTotal,external:window.GradExternal.assess({registeredAuto:state.registeredAuto,englishAuto:state.englishAuto})});
+ const projected=a.enrolledCredits>0;
+ const result=E.graduationSummary(a,{today:`${k.year}-${k.month}-${k.day}T12:00:00`,hasCourses:projected||state.courses.some(r=>r.include),mot:state.mot,reportedTotal:state.reportedTotal,external:window.GradExternal.assess({registeredAuto:state.registeredAuto,englishAuto:state.englishAuto})});
  const mark={pass:'O',fail:'X',unknown:'확인 필요'}[result.status];
  const major=`경영학 ${fmt(a.primary)} / ${fmt(a.primaryGoal)}학점`+(state.mot?`<br>기술경영 ${fmt(a.tech)} / 39학점${a.motUnknown?' (기준 확인 필요)':''}`:'');
- $('graduationSummary').innerHTML=`<div class="summary-item"><span>현재 졸업 가능 여부</span><strong class="summary-${result.status}">${esc(mark)}</strong><small>${esc(result.reason)}</small></div><div class="summary-item"><span>예상 졸업 학기</span><strong>${esc(result.term||'확인 필요')}</strong><small>학점·필수영역 기준의 참고 예상</small></div><div class="summary-item"><span>전공 이수 학점</span><strong style="font-size:18px">${major}</strong><small>중복인정 설정에 따라 달라집니다.</small></div>`;
+ $('graduationSummary').innerHTML=`<div class="summary-item"><span>${projected?'수강 중 과목 이수 시 졸업 가능 여부':'현재 졸업 가능 여부'}</span><strong class="summary-${result.status}">${esc(mark)}</strong><small>${esc(result.reason)}</small></div><div class="summary-item"><span>예상 졸업 학기</span><strong>${esc(result.term||'확인 필요')}</strong><small>학점·필수영역 기준의 참고 예상</small></div><div class="summary-item"><span>${projected?'전공 이수 예상 학점':'전공 이수 학점'}</span><strong style="font-size:18px">${major}</strong><small>중복인정 설정에 따라 달라집니다.</small></div>`;
  const unmet=$('unmetRequirements');
  unmet.classList.toggle('hidden',!result.shortfalls.length);
  unmet.innerHTML=result.shortfalls.length?`<h3>아직 충족하지 못한 졸업요건</h3><ul>${result.shortfalls.map(text=>`<li>${esc(text)}</li>`).join('')}</ul>${result.unknown.length?`<p class="muted">추가 확인 항목 · ${esc(result.unknown.join(' · '))}</p>`:''}`:'';
@@ -138,13 +195,21 @@ function renderOverlap(a){
 }
 $('overlapContents').addEventListener('click',ev=>{const index=ev.target.dataset.overlapAdd;if(index!==undefined){const r=state.courses[Number(index)];if(r&&state.audit.overlapCount<3){r.group='양쪽 인정';r.overlapApplied=false;invalidate();}return;}if(ev.target.id==='autoOverlap'){for(let step=0;step<3;step++){let a=getAudit();if(a.overlapCount>=3)break;let cs=E.overlapCandidates(a,window.CourseCatalog||{}).filter(c=>c.fillsMissing||(c.group==='경영학'&&(a.techRemaining>0||a.motElectiveRemaining>0))||(c.group==='기술경영'&&(a.primaryRemaining>0||a.primaryElectiveRemaining>0)));cs.sort((x,y)=>Number(y.fillsMissing)-Number(x.fillsMissing));if(!cs.length)break;let r=state.courses.find(x=>x.id===cs[0].id);if(!r)break;r.group='양쪽 인정';r.overlapApplied=false;}invalidate();}});
 $('overlapContents').addEventListener('change',ev=>{let i=ev.target.dataset.overlapApplied;if(i!==undefined&&state.courses[Number(i)]){state.courses[Number(i)].overlapApplied=ev.target.checked;refresh();}});
-function renderAreas(a){const label=r=>r.matchKind==='same_name'?`${r.name} (${r.code||'번호 미확인'} → ${r.requiredCodes.join('/')}) · 전공주임 별도 인정 신청하기`:(r.codeInferred?`${r.code} · 과목번호 추정, 확인 필요`:(r.code||r.name));const area=x=>`<div class="area"><div><strong>${esc(x.name)}</strong><div class="muted">${esc(x.codes.join(' · '))}</div></div><div class="${x.missing?'missing':'ok'}">${x.matches.length?esc(x.matches.map(label).join(' / ')):'미이수 후보'}${x.missing&&x.matches.length?` · ${x.missing}과목 추가 필요`:''}</div></div>`;$('cbaAreas').innerHTML=a.areas.map(area).join('');$('motAreas').innerHTML=!state.mot?'<p class="muted">기술경영을 선택하지 않았습니다.</p>':a.motUnknown?'<p class="muted">학적과 전공에서 적용할 기술경영 기준을 선택해 주세요.</p>':a.motAreas.map(area).join('');}
+function renderAreas(a){
+ const label=r=>{
+  const course=r.matchKind==='same_name'?`${r.name} (${r.code||'번호 미확인'} → ${r.requiredCodes.join('/')}) · 전공주임 별도 인정 신청하기`:(r.codeInferred?`${r.code} · 과목번호 추정, 확인 필요`:(r.code||r.name));
+  return r.current?`${course} · 수강 중`:course;
+ };
+ const area=x=>`<div class="area"><div><strong>${esc(x.name)}</strong><div class="muted">${esc(x.codes.join(' · '))}</div></div><div class="${x.missing?'missing':'ok'}">${x.matches.length?esc(x.matches.map(label).join(' / ')):'미이수 후보'}${x.missing&&x.matches.length?` · ${x.missing}과목 추가 필요`:''}</div></div>`;
+ $('cbaAreas').innerHTML=a.areas.map(area).join('');
+ $('motAreas').innerHTML=!state.mot?'<p class="muted">기술경영을 선택하지 않았습니다.</p>':a.motUnknown?'<p class="muted">학적과 전공에서 적용할 기술경영 기준을 선택해 주세요.</p>':a.motAreas.map(area).join('');
+}
 function renderGpa(a){$('gpaInfo').innerHTML=`<div class="notice">과목표에서 계산한 참고 평점: ${a.gpa===null?'계산할 과목 없음':a.gpa.toFixed(2)+' / 4.3'} · 평점 반영 ${fmt(a.gpaCredits)}학점. F는 평점에 포함하고 S/P/U는 제외합니다. 재수강과 교류 학점은 직접 확인하세요.</div>`;}
 function calculateGpa(){let c=$('currentGpa').value,gc=$('gpaCredit').value,t=$('targetGpa').value,f=$('futureCredits').value;if([c,gc,t,f].some(x=>x==='')||Number(f)<=0){$('gpaResult').textContent='현재 평점, 반영 학점과 앞으로 수강할 학점을 입력해 주세요.';return;}if([c,t].some(x=>!Number.isFinite(Number(x))||Number(x)<0||Number(x)>4.3)||!Number.isFinite(Number(gc))||Number(gc)<0||!Number.isFinite(Number(f))||Number(f)>300||Number(gc)>300){$('gpaResult').textContent='평점은 0~4.3, 학점은 0~300 범위로 입력해 주세요.';return;}let need=(Number(t)*(Number(gc)+Number(f))-Number(c)*Number(gc))/Number(f);$('gpaResult').textContent=need>4.3?`필요한 평균은 ${need.toFixed(2)}점으로 4.3 만점을 넘습니다. 목표 또는 수강학점을 조정하세요.`:`앞으로 ${f}학점에서 평균 ${Math.max(0,need).toFixed(2)}점 이상이 필요합니다.`;}
 function taskCard(t,idx,term,terms){let id='task-'+idx;return `<div class="task"><div class="task-title">${esc(t.name)} <span class="tag">${esc(t.group)} · ${fmt(t.credits)}학점</span></div>${t.options?`<div class="muted">후보: ${esc(t.options)}</div>`:''}<label class="muted" for="${id}">배정 학기</label><select id="${id}" data-task="${idx}"><option value="pending" ${term==='pending'?'selected':''}>미배정</option>${terms.map((x,j)=>`<option value="${j}" ${term===String(j)?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`;}
 function renderPlan(a){if(a.overlapCount>3){$('planGrid').innerHTML='';$('pending').classList.add('hidden');$('planSummary').textContent='양쪽 인정이 3과목을 초과합니다. 적용 기준과 승인을 확인해 과목 구분을 조정해 주세요.';return;}let n=Number($('termCount').value),cap=Number($('cap').value),major=Number($('majorCap').value);if(!Number.isFinite(cap)||cap<1||cap>30||!Number.isFinite(major)||major<0||major>30){$('planGrid').innerHTML='';$('planSummary').textContent='학기별 총학점은 1~30, 전공학점은 0~30으로 입력하세요.';return;}let koreaParts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());let k=Object.fromEntries(koreaParts.map(p=>[p.type,p.value]));let terms=E.semesters(`${k.year}-${k.month}-${k.day}T12:00:00`,n),p=E.plan(a,terms,cap,major);let layout=terms.map((term)=>({term,tasks:[],credits:0,major:0}));let tasks=p.generated;let defaultTerm=new Map();p.terms.forEach((t,i)=>t.tasks.forEach(item=>defaultTerm.set(item,String(i))));p.pending.forEach(item=>defaultTerm.set(item,'pending'));let pending=[];
  tasks.forEach((task,idx)=>{let selected=Object.hasOwn(state.overrides,idx)?state.overrides[idx]:defaultTerm.get(task);if(selected==='pending'||Number(selected)>=terms.length){pending.push({task,idx});return;}let slot=layout[Number(selected)];slot.tasks.push({task,idx});slot.credits+=task.credits;if(['경영학','기술경영'].includes(task.group))slot.major+=task.credits;});
- $('planSummary').textContent=`계획한 항목 ${tasks.length}개 · 미배정 ${pending.length}개. 다음 학기부터 계산합니다.`;
+ $('planSummary').textContent=`${a.enrolledCredits>0?`수강 중인 ${fmt(a.enrolledCredits)}학점을 반영했습니다. `:''}계획한 항목 ${tasks.length}개 · 미배정 ${pending.length}개. 다음 학기부터 계산합니다.`;
  $('planGrid').innerHTML=layout.map((x,i)=>`<div class="term"><h3>${esc(x.term)}</h3><span class="muted">총 ${fmt(x.credits)}/${cap}학점 · 전공 ${fmt(x.major)}/${major}학점</span><div class="bar"><i style="width:${Math.min(100,x.credits/cap*100)}%"></i></div>${x.credits>cap||x.major>major?'<div class="notice error">설정한 한도를 초과했습니다.</div>':''}${x.tasks.length?x.tasks.map(e=>taskCard(e.task,e.idx,String(i),terms)).join(''):'<span class="muted">배정된 항목 없음</span>'}</div>`).join('');
  $('pending').classList.toggle('hidden',!pending.length);$('pending').innerHTML=pending.length?`<h2>미배정 항목 · ${pending.length}개</h2><p class="muted">학기 수를 늘리거나 학점 한도를 조정해 주세요.</p>${pending.map(e=>taskCard(e.task,e.idx,'pending',terms)).join('')}`:'';
 }
@@ -157,8 +222,64 @@ function syncTranscriptHints(a){
  $('autofillHints').textContent=parts.join(' · ');
 }
 function populateHints(text,a){const h=E.transcriptHints(text,a.valid,state.mot);state.regHints={registered:h.registered,registrationSource:h.registrationSource,terms:h.terms};state.registeredAuto=h.registered!==null;$('registered').value=h.registered===null?'':String(h.registered);state.englishAuto=true;syncTranscriptHints(a);}
-function refresh(){let a=getAudit();state.audit=a;updateBackground();renderMotRule();if(a.error)return;syncTranscriptHints(a);renderMetrics(a);renderGraduationSummary(a);$('summaryMismatch').innerHTML=state.reportedTotal!==null&&Math.abs(a.total-state.reportedTotal)>.01?`<div class="notice error">개인별 성적내역 합계 ${fmt(state.reportedTotal)}학점과 인식된 ${fmt(a.total)}학점이 다릅니다. 누락된 과목과 학점·성적을 확인해 주세요.</div>`:'';$('creditBreakdown').innerHTML=`<div class="area"><div><strong>경영학</strong><div class="muted">필수 ${fmt(a.primaryRequired)} / ${a.required}학점 · 선택 ${fmt(a.primaryElective)} / ${a.primaryGoal-a.required}학점</div></div><div>필수 ${fmt(a.primaryRequiredRemaining)} · 선택 ${fmt(a.primaryElectiveRemaining)}학점 남음</div></div>`+(state.mot&&!a.motUnknown?`<div class="area"><div><strong>기술경영</strong><div class="muted">필수 ${fmt(a.motRequired)} / 21학점 · 선택 ${fmt(a.techElective)} / 18학점</div></div><div>필수 ${fmt(a.motRequiredRemaining)} · 선택 ${fmt(a.motElectiveRemaining)}학점 남음</div></div>`:'');renderCourses(a);renderOverlap(a);renderAreas(a);renderGpa(a);calculateGpa();renderPlan(a);window.GradExternal.render();}
+function refresh(){
+ const completed=getAudit(),groups=availableEnrolledGroups();
+ for(const select of $('enrolledCourseRows').querySelectorAll('select'))fillEnrolledGroups(select,groups,select.value);
+ const eligible=state.enrolledCourses.filter(course=>groups.includes(course.group));
+ const a=eligible.length?getAudit(eligible):completed;
+ state.audit=a;
+ updateBackground();
+ renderMotRule();
+ if(a.error)return;
+ syncTranscriptHints(completed);
+ renderEnrolledProjection(a,state.enrolledCourses.length-eligible.length);
+ renderMetrics(a);
+ renderGraduationSummary(a);
+ $('summaryMismatch').innerHTML=state.reportedTotal!==null&&Math.abs(completed.total-state.reportedTotal)>.01?`<div class="notice error">개인별 성적내역 합계 ${fmt(state.reportedTotal)}학점과 인식된 ${fmt(completed.total)}학점이 다릅니다. 누락된 과목과 학점·성적을 확인해 주세요.</div>`:'';
+ $('creditBreakdown').innerHTML=`<div class="area"><div><strong>경영학</strong><div class="muted">필수 ${fmt(a.primaryRequired)} / ${a.required}학점 · 선택 ${fmt(a.primaryElective)} / ${a.primaryGoal-a.required}학점</div></div><div>필수 ${fmt(a.primaryRequiredRemaining)} · 선택 ${fmt(a.primaryElectiveRemaining)}학점 남음</div></div>`+(state.mot&&!a.motUnknown?`<div class="area"><div><strong>기술경영</strong><div class="muted">필수 ${fmt(a.motRequired)} / 21학점 · 선택 ${fmt(a.techElective)} / 18학점</div></div><div>필수 ${fmt(a.motRequiredRemaining)} · 선택 ${fmt(a.motElectiveRemaining)}학점 남음</div></div>`:'');
+ renderCourses(completed);
+ renderOverlap(completed);
+ renderAreas(a);
+ renderGpa(completed);
+ calculateGpa();
+ renderPlan(a);
+ window.GradExternal.render();
+}
 function invalidate(){state.overrides={};refresh();}
+function markEnrolledDraft(){
+ $('enrolledStatus').textContent=state.enrolledCourses.length?'수정한 내용은 입력하기를 누르면 반영됩니다.':'';
+ updateEnrolledSubmit();
+}
+$('addEnrolledCourse').addEventListener('click',()=>{
+ addEnrolledRow().focus();
+ markEnrolledDraft();
+});
+$('enrolledCourseRows').addEventListener('input',markEnrolledDraft);
+$('enrolledCourseRows').addEventListener('click',ev=>{
+ const remove=ev.target.closest('button[data-remove-enrolled]');
+ if(!remove)return;
+ remove.closest('.enrolled-course').remove();
+ markEnrolledDraft();
+ $('addEnrolledCourse').focus();
+});
+$('enrolledCourseForm').addEventListener('submit',ev=>{
+ ev.preventDefault();
+ const courses=Array.from($('enrolledCourseRows').children,row=>({
+  group:row.querySelector('[data-enrolled="group"]').value,
+  name:row.querySelector('[data-enrolled="name"]').value.trim(),
+  credits:row.querySelector('[data-enrolled="credits"]').valueAsNumber,
+ }));
+ const groups=availableEnrolledGroups();
+ if(!courses.every(course=>validEnrolledCourse(course)&&groups.includes(course.group))){
+  $('enrolledStatus').textContent='전공을 다시 선택하고 과목당 학점을 확인해 주세요.';
+  return;
+ }
+ const changed=JSON.stringify(courses)!==JSON.stringify(state.enrolledCourses);
+ state.enrolledCourses=courses;
+ $('enrolledStatus').textContent=courses.length?'':'수강 중 과목 반영을 지웠습니다.';
+ updateEnrolledSubmit();
+ if(changed)invalidate();
+});
 $('courseRows').addEventListener('change',ev=>{let el=ev.target,i=Number(el.dataset.i);if(!Number.isInteger(i)||!state.courses[i])return;let field=el.dataset.field;state.courses[i][field]=field==='include'?el.checked:el.value;if(field==='code'){const row=state.courses[i];row.codeInferred=false;row.overlapApplied=false;const names=E.catalogNames(String(row.code||'').trim().toUpperCase(),window.CourseCatalog||{});if(names.length){const english=/\(영어(?:강의)?\)/i.test(row.name||'');row.name=names[0]+(english&&!/\(영어(?:강의)?\)/i.test(names[0])?'(영어강의)':'');row.nameFromCatalog=true;row.nameCandidates=names;}else{row.nameFromCatalog=false;row.nameCandidates=[];}}if(field==='name')state.courses[i].overlapApplied=false;if(field==='group')state.courses[i].codeGroupInferred=false;if(field==='grade')state.courses[i].rawGrade='';if(field==='credits')state.courses[i].rawCredits='';invalidate();});
 $('courseRows').addEventListener('click',ev=>{let i=ev.target.dataset.remove;if(i!==undefined){state.courses.splice(Number(i),1);invalidate();}});
 $('addCourse').addEventListener('click',()=>{state.courses.push(E.newCourse());invalidate();});
@@ -185,7 +306,7 @@ $('closeSampleTranscript').addEventListener('click',()=>{
  toggleSampleTranscript(false);
  $('showSampleTranscript').focus();
 });
-$('reset').addEventListener('click',()=>{state.courses=[];state.overrides={};state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('pdf').value='';$('pdfChecks').value='';restoreRequest++;clearDownloadLink();$('restoreData').value='';$('restoreFilename').textContent='선택한 파일 없음';clearRawTranscript();clearSampleTranscript();setImportStatus('현재 화면의 입력을 지웠습니다. 직접 다운로드한 파일은 기기에 남아 있습니다.');$('saveStatus').textContent='';window.GradExternal.setValues();for(const id of ['currentGpa','gpaCredit'])$(id).value='';for(const [id,value] of Object.entries({year:'2024',track:'multi',mot:'yes',motRule:'unknown',cap:'18',majorCap:'12',termCount:'4',targetGpa:'3.8',futureCredits:'30'}))$(id).value=value;invalidate();});
+$('reset').addEventListener('click',()=>{state.courses=[];setEnrolledCourses();state.overrides={};state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('pdf').value='';$('pdfChecks').value='';restoreRequest++;clearDownloadLink();$('restoreData').value='';$('restoreFilename').textContent='선택한 파일 없음';clearRawTranscript();clearSampleTranscript();setImportStatus('현재 화면의 입력을 지웠습니다. 직접 다운로드한 파일은 기기에 남아 있습니다.');$('saveStatus').textContent='';window.GradExternal.setValues();for(const id of ['currentGpa','gpaCredit'])$(id).value='';for(const [id,value] of Object.entries({year:'2024',track:'multi',mot:'yes',motRule:'unknown',cap:'18',majorCap:'12',termCount:'4',targetGpa:'3.8',futureCredits:'30'}))$(id).value=value;invalidate();});
 function clearDownloadLink(){
  const link=$('downloadPlan');
  const url=link.getAttribute('href');
@@ -195,7 +316,7 @@ function clearDownloadLink(){
 }
 $('saveData').addEventListener('click',()=>{
  stateFromControls();
- const payload={version:1,courses:state.courses,year:state.year,single:state.single,mot:state.mot,motRule:state.motRule,overrides:state.overrides,external:window.GradExternal.getValues(),transcriptHints:{registration:state.regHints,englishAuto:state.englishAuto,registeredAuto:state.registeredAuto,reportedTotal:state.reportedTotal},limits:{cap:$('cap').value,majorCap:$('majorCap').value,termCount:$('termCount').value}};
+ const payload={version:1,courses:state.courses,enrolledCourses:state.enrolledCourses,year:state.year,single:state.single,mot:state.mot,motRule:state.motRule,overrides:state.overrides,external:window.GradExternal.getValues(),transcriptHints:{registration:state.regHints,englishAuto:state.englishAuto,registeredAuto:state.registeredAuto,reportedTotal:state.reportedTotal},limits:{cap:$('cap').value,majorCap:$('majorCap').value,termCount:$('termCount').value}};
  clearDownloadLink();
  const link=$('downloadPlan');
  link.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
@@ -218,6 +339,8 @@ $('restoreData').addEventListener('change',async ev=>{
   if(d?.version!==1||!Array.isArray(d.courses)||d.courses.length>1000||!Number.isInteger(d.year)||d.year<2018||d.year>2026||!Array.from($('motRule').options).some(option=>option.value===d.motRule)){
    throw new Error('이 앱에서 저장한 분석 계획 파일을 선택해 주세요.');
   }
+  const enrolled=d.enrolledCourses===undefined?[]:d.enrolledCourses;
+  if(!Array.isArray(enrolled)||!enrolled.every(validEnrolledCourse))throw new Error('수강 중 과목의 저장 형식을 확인해 주세요.');
   const rows=d.courses.map(r=>{
    if(!r||typeof r!=='object'||!options.includes(r.group))throw new Error('과목 자료 형식이 올바르지 않습니다.');
    const row=E.newCourse(String(r.code||''),String(r.name||''),r.credits??'',String(r.grade||''),String(r.original||''),r.group);
@@ -238,6 +361,8 @@ $('restoreData').addEventListener('change',async ev=>{
   $('track').value=d.single?'single':'multi';
   $('mot').value=d.mot?'yes':'no';
   $('motRule').value=d.motRule;
+  stateFromControls();
+  setEnrolledCourses(enrolled.map(({group,name,credits})=>({group,name:name.trim(),credits})));
   window.GradExternal.setValues(d.external||{});
   state.regHints=d.transcriptHints?.registration||null;
   state.englishAuto=!!d.transcriptHints?.englishAuto;
@@ -270,7 +395,7 @@ async function extractPDF(file){
 async function analyzeFile(fileId){const f=$(fileId).files[0];if(!f){setImportStatus('먼저 PDF 파일을 선택해 주세요.');return;}if(f.size>15000000){setImportStatus('15MB 이하의 PDF를 선택해 주세요.');return;}state.analyzing=true;updateBackground();for(const id of ['analyze','analyzeChecks','reset','sampleA','sampleB','useExisting','restoreData'])$(id).disabled=true;try{const text=await extractPDF(f);if(!text.trim())throw new Error('읽을 수 있는 내용이 없습니다. 마이스누의 ‘나의성적 → 성적출력’에서 PDF로 저장해 다시 시도해 주세요. 이미지로 스캔한 파일은 지원하지 않습니다.');let parsed=E.parseText(text,window.CourseCatalog);$('rawText').textContent=text;$('rawWarnings').textContent=parsed.unresolved.length?'성적·학점 등 확인이 필요한 원문 줄: '+parsed.unresolved.join(', '):'과목과 성적이 분리된 줄은 인식되지 않을 수 있습니다.';$('rawDetails').classList.remove('hidden');const guessedYear=!parsed.year&&parsed.inferredYear>=2018&&parsed.inferredYear<=2026;if(parsed.year>=2018&&parsed.year<=2026)$('year').value=String(parsed.year);else if(guessedYear)$('year').value=String(parsed.inferredYear);if(parsed.rows.length){for(const r of parsed.rows){if($('mot').value==='yes'&&['연전','연합전공'].includes(r.original)&&r.group==='검토 필요')r.group='기술경영';}state.courses=parsed.rows;clearSampleTranscript();state.overrides={};state.reportedTotal=E.reportedTotal(text);populateHints(text,getAudit());setImportStatus(`${parsed.rows.length}개 과목을 읽었습니다. ${guessedYear?`학번이 없어 최초 수강연도 ${parsed.inferredYear}년을 임시로 선택했습니다. 입학연도를 확인해 주세요. `:''}학점·성적·인정 구분을 원본과 비교해 주세요.`);invalidate();}else setImportStatus('개인별 성적내역 과목을 찾지 못했습니다. 마이스누 나의성적에서 성적출력으로 PDF를 저장해 주세요. 기존 과목은 유지됩니다.');}catch(err){setImportStatus('분석 실패: '+(err.message||'PDF를 읽지 못했습니다.'));}finally{state.analyzing=false;updateBackground();for(const id of ['analyze','analyzeChecks','reset','sampleA','sampleB','useExisting','restoreData'])$(id).disabled=false;}}
 $('analyze').addEventListener('click',()=>analyzeFile('pdf'));
 $('analyzeChecks').addEventListener('click',()=>analyzeFile('pdfChecks'));
-$('useExisting').addEventListener('click',()=>{if(!state.courses.length){setImportStatus('먼저 개인별 성적내역을 불러와 분석해 주세요.');return;}const a=getAudit();const h=state.regHints;if(h&&h.registered!==null){$('registered').value=String(h.registered);state.registeredAuto=true;}state.englishAuto=true;syncTranscriptHints(a);window.GradExternal.render();renderGraduationSummary(a);setImportStatus('현재 분석한 과목을 추가 졸업요건에 반영했습니다. 입력값을 확인하고 필요하면 수정해 주세요.');});
+$('useExisting').addEventListener('click',()=>{if(!state.courses.length){setImportStatus('먼저 개인별 성적내역을 불러와 분석해 주세요.');return;}const a=getAudit();const h=state.regHints;if(h&&h.registered!==null){$('registered').value=String(h.registered);state.registeredAuto=true;}state.englishAuto=true;syncTranscriptHints(a);window.GradExternal.render();renderGraduationSummary(state.audit);setImportStatus('현재 분석한 과목을 추가 졸업요건에 반영했습니다. 입력값을 확인하고 필요하면 수정해 주세요.');});
 
 refresh();
 })();
