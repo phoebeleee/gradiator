@@ -91,6 +91,7 @@ function parseText(text,catalog={}){
  const termYears=rows.map(r=>Number(r.term.slice(0,4)));return {rows,year:year?Number(year[1]):null,inferredYear:termYears.length?Math.min(...termYears):null,unresolved};
 }
 function norm(r){let grade=String(r.grade||'').trim().toUpperCase();if(['A','B','C','D'].includes(grade))grade+='0';return {...r,code:String(r.code||'').trim().toUpperCase(),grade,credits:Number(r.credits)};}
+function validEnrolledCredits(credits){return Number.isInteger(credits)&&credits>=1&&credits<=12;}
 function audit(rows,year,single,mot,motVersion,catalog={},enrolledCourses=[]){
  const cba=cbaRules(year); if(!cba)return {error:'2018~2026학번 경영대학 기준만 지원합니다.'};
  let eligible=[], valid=[], unresolved=[], dup={};
@@ -107,7 +108,7 @@ function audit(rows,year,single,mot,motVersion,catalog={},enrolledCourses=[]){
  const enrolled=[],excludedEnrolled=[];
  for(const row of enrolledCourses){
   const name=String(row.name||'').trim(), credits=Number(row.credits), key=normalizedName(name);
-  if(!Number.isFinite(credits)||credits<=0||credits>12)continue;
+  if(!validEnrolledCredits(credits))continue;
   const codes=knownCodes(name),code=codes.length===1?codes[0]:'';
   if((key&&countedNames.has(key))||(code&&countedCodes.has(code))){excludedEnrolled.push(name);continue;}
   if(key)countedNames.add(key);
@@ -213,6 +214,6 @@ function graduationSummary(a,options={}){
  const failed=shortfalls.length>0;
  return {status:failed?'fail':unknown.length?'unknown':'pass',term,plannedCredits,reason:failed?'아직 충족하지 않은 요건이 있습니다.':unknown.length?'확인 필요: '+unknown.join(' · '):'입력된 요건을 충족했습니다.',shortfalls,unknown};
 }
-root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,semesters,plan,candidateCourses,overlapCandidates,transcriptHints,catalogNames,reportedTotal,graduationSummary};
+root.GradEngine={PASS,GRADES,cbaRules,motRules,newCourse,parseText,reconstructPage,audit,validEnrolledCredits,semesters,plan,candidateCourses,overlapCandidates,transcriptHints,catalogNames,reportedTotal,graduationSummary};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.GradEngine;
 })(typeof window!=='undefined'?window:globalThis);
