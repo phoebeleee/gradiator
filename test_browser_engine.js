@@ -18,7 +18,15 @@ const complete={total:130,totalRemaining:0,liberalRemaining:0,primaryRemaining:0
 const info={today:'2026-12-01T12:00:00',hasCourses:true,mot:true,reportedTotal:null,external:{fail:false,unknown:false}};
 let summary=E.graduationSummary(complete,info);assert.equal(summary.status,'pass');assert.equal(summary.term,'2026년 2학기');
 summary=E.graduationSummary({...complete,totalRemaining:42},{...info,external:{fail:false,unknown:true}});assert.equal(summary.status,'fail');assert.equal(summary.term,'2027년 2학기');assert.equal(summary.plannedCredits,42);
+assert.deepEqual(summary.shortfalls,['졸업 총학점 42학점 부족']);
+summary=E.graduationSummary(a,{...info,external:{fail:true,shortfalls:['전공 영어강좌 2과목 부족'],unknown:false}});
+assert.ok(summary.shortfalls.some(item=>item.startsWith('경영학 전공 36학점 부족')));
+assert.ok(summary.shortfalls.some(item=>item.startsWith('기술경영 전공 36학점 부족')));
+assert.ok(summary.shortfalls.some(item=>item.startsWith('경영학 전공필수 미이수')&&item.includes('재무관리')));
+assert.ok(summary.shortfalls.includes('교양 33학점 부족'));
+assert.ok(summary.shortfalls.includes('전공 영어강좌 2과목 부족'));
 summary=E.graduationSummary(complete,{...info,external:{fail:false,unknown:true}});assert.equal(summary.status,'unknown');
+assert.deepEqual(summary.shortfalls,[]);
 summary=E.graduationSummary({...complete,motUnknown:true},info);assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
 summary=E.graduationSummary({...complete,total:128},{...info,reportedTotal:130});assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
 summary=E.graduationSummary(complete,{...info,hasCourses:false});assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
