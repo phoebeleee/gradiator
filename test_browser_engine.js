@@ -35,19 +35,20 @@ console.log('graduation summary uses 21-credit terms and distinguishes unconfirm
 const enrolled=[
  {name:'재무관리',group:'경영학',credits:3},
  {name:'회계원리',group:'경영학',credits:3},
- {name:'',group:'기술경영',credits:1.5},
- {name:'',group:'교양',credits:2.5},
+ {name:'',group:'기술경영',credits:2},
+ {name:'',group:'교양',credits:2},
  {name:'',group:'일반선택',credits:1},
  {name:'창업 실습',group:'벤처경영학',credits:3},
  {name:'재무관리',group:'경영학',credits:3},
+ {name:'소수 학점 예시',group:'교양',credits:2.5},
 ];
 const projected=E.audit(rows,2022,false,true,'2025',{'재무관리':['251.301'],'회계원리':['251.205']},enrolled);
 assert.equal(projected.earnedTotal,9);
 assert.equal(projected.enrolledCredits,11);
 assert.equal(projected.total,20);
 assert.equal(projected.primary,6);
-assert.equal(projected.tech,4.5);
-assert.equal(projected.liberal,5.5);
+assert.equal(projected.tech,5);
+assert.equal(projected.liberal,5);
 assert.equal(projected.gpa,a.gpa);
 assert.equal(projected.valid.length,a.valid.length);
 assert.deepEqual(projected.excludedEnrolled,['회계원리','재무관리']);
