@@ -31,3 +31,30 @@ summary=E.graduationSummary({...complete,motUnknown:true},info);assert.equal(sum
 summary=E.graduationSummary({...complete,total:128},{...info,reportedTotal:130});assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
 summary=E.graduationSummary(complete,{...info,hasCourses:false});assert.equal(summary.status,'unknown');assert.equal(summary.term,null);
 console.log('graduation summary uses 21-credit terms and distinguishes unconfirmed requirements: passed');
+
+const enrolled=[
+ {name:'재무관리',group:'경영학',credits:3},
+ {name:'회계원리',group:'경영학',credits:3},
+ {name:'',group:'기술경영',credits:1.5},
+ {name:'',group:'교양',credits:2.5},
+ {name:'',group:'일반선택',credits:1},
+ {name:'창업 실습',group:'벤처경영학',credits:3},
+ {name:'재무관리',group:'경영학',credits:3},
+];
+const projected=E.audit(rows,2022,false,true,'2025',{'재무관리':['251.301'],'회계원리':['251.205']},enrolled);
+assert.equal(projected.earnedTotal,9);
+assert.equal(projected.enrolledCredits,11);
+assert.equal(projected.total,20);
+assert.equal(projected.primary,6);
+assert.equal(projected.tech,4.5);
+assert.equal(projected.liberal,5.5);
+assert.equal(projected.gpa,a.gpa);
+assert.equal(projected.valid.length,a.valid.length);
+assert.deepEqual(projected.excludedEnrolled,['회계원리','재무관리']);
+assert.equal(projected.areas.find(area=>area.name==='재무관리').matches[0].current,true);
+assert.ok(!E.plan(projected,['다음 학기'],18,12).generated.some(task=>task.name.startsWith('재무관리')));
+summary=E.graduationSummary(projected,{...info,reportedTotal:9});
+assert.ok(summary.unknown.includes('벤처경영학 졸업요건'));
+assert.ok(!summary.unknown.includes('성적내역 합계'));
+assert.ok(summary.shortfalls.includes('졸업 총학점 110학점 부족'));
+console.log('current courses update projected credits and requirements without counting duplicates or changing earned grades: passed');
