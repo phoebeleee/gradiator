@@ -1,0 +1,71 @@
+name: Verify Gradonna sample transcript windows
+on:
+  push:
+    branches:
+      - qa-gradonna-live-plan-20261211
+permissions: {}
+jobs:
+  sample-transcripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify both separate windows on the deployed app
+        run: |
+          npm install --no-audit --no-fund --no-package-lock --no-save playwright@1.56.1
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { chromium } = require('playwright');
+
+          (async () => {
+            const browser = await chromium.launch({ channel: 'chrome', headless: true });
+            try {
+              const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+              page.setDefaultTimeout(12000);
+              await page.goto('https://gradonna.streamlit.app/', { waitUntil: 'domcontentloaded' });
+              const app = page.frameLocator('iframe[title="streamlitApp"]').frameLocator('iframe[title="st.iframe"]')
+                .frameLocator('iframe[title="보호된 성적내역 화면"]');
+              for (let attempt = 0; ; attempt++) {
+                try {
+                  await app.locator('#screenStyles').waitFor({ state: 'attached', timeout: 12000 });
+                  break;
+                } catch (error) {
+                  if (attempt === 4) throw error;
+                  await page.reload({ waitUntil: 'domcontentloaded' });
+                }
+              }
+              const originalUrl = page.url();
+              const results = [];
+              for (const [name, rows, credits, gpa] of [['A', 5, '13학점', '3.70 / 4.3'], ['B', 6, '16학점', '3.54 / 4.3']]) {
+                const student = '가상 학생 ' + name;
+                await app.getByRole('button', { name: student, exact: true }).click();
+                const [popup] = await Promise.all([
+                  page.waitForEvent('popup', { timeout: 12000 }),
+                  app.getByRole('button', { name: student + ' 성적표 보기', exact: true }).click(),
+                ]);
+                await popup.getByRole('heading', { name: student + ' 성적표', exact: true }).waitFor();
+                assert.equal(await popup.title(), student + ' 성적표');
+                assert.equal(await popup.locator('#sampleTranscriptRows tr').count(), rows);
+                assert.equal(await popup.locator('#sampleTranscriptCredits').innerText(), credits);
+                assert.equal(await popup.locator('#sampleTranscriptGpa').innerText(), gpa);
+                assert.equal(await popup.evaluate(() => window.opener === null), true);
+                assert.equal(await app.locator('#sampleTranscript').isVisible(), false);
+                assert.equal(page.url(), originalUrl);
+                if (name === 'B') {
+                  const marketing = popup.locator('#sampleTranscriptRows tr').filter({ hasText: '마케팅관리' });
+                  assert.equal(await marketing.locator('td').last().innerText(), '양쪽 인정');
+                }
+                const [closed, click] = await Promise.allSettled([
+                  popup.waitForEvent('close', { timeout: 12000 }),
+                  popup.getByRole('button', { name: '닫기', exact: true }).click(),
+                ]);
+                assert.equal(closed.status, 'fulfilled');
+                assert.equal(popup.isClosed(), true);
+                if (click.status === 'rejected') assert.match(click.reason.message, /has been closed/);
+                results.push({ student, rows, credits, gpa, closed: true });
+              }
+              console.log(JSON.stringify({ deployedSamplePopups: results }));
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
