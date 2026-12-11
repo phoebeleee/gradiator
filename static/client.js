@@ -93,17 +93,14 @@ $('sampleB').addEventListener('click',()=>{state.courses=sample('B');$('year').v
 $('reset').addEventListener('click',()=>{state.courses=[];state.overrides={};state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('pdf').value='';$('pdfChecks').value='';restoreRequest++;clearDownloadLink();$('restoreData').value='';$('restoreFilename').textContent='선택한 파일 없음';$('rawText').textContent='';$('rawWarnings').textContent='';$('rawDetails').classList.add('hidden');setImportStatus('현재 화면의 입력을 지웠습니다. 직접 다운로드한 파일은 기기에 남아 있습니다.');$('saveStatus').textContent='';window.GradExternal.setValues();for(const id of ['currentGpa','gpaCredit'])$(id).value='';for(const [id,value] of Object.entries({year:'2024',track:'multi',mot:'yes',motRule:'unknown',cap:'18',majorCap:'12',termCount:'4',targetGpa:'3.8',futureCredits:'30'}))$(id).value=value;invalidate();});
 function clearDownloadLink(){
  const link=$('downloadPlan');
- const url=link.getAttribute('href');
- if(url)URL.revokeObjectURL(url);
  link.removeAttribute('href');
  link.classList.add('hidden');
 }
 $('saveData').addEventListener('click',()=>{
  stateFromControls();
  const payload={version:1,courses:state.courses,year:state.year,single:state.single,mot:state.mot,motRule:state.motRule,overrides:state.overrides,external:window.GradExternal.getValues(),transcriptHints:{registration:state.regHints,englishAuto:state.englishAuto,registeredAuto:state.registeredAuto,reportedTotal:state.reportedTotal},limits:{cap:$('cap').value,majorCap:$('majorCap').value,termCount:$('termCount').value}};
- clearDownloadLink();
  const link=$('downloadPlan');
- link.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+ link.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(payload,null,2));
  link.classList.remove('hidden');
  link.click();
  $('saveStatus').textContent='분석 계획 다운로드를 시작했습니다. 성적과 영어점수가 포함되므로 안전하게 보관하세요.';
