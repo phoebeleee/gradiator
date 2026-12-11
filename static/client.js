@@ -44,12 +44,18 @@ function loadSample(which){
  }).join('');
  $('sampleTranscriptCredits').textContent=`${fmt(state.audit.total)}학점`;
  $('sampleTranscriptGpa').textContent=`${state.audit.gpa.toFixed(2)} / 4.3`;
+ toggleSampleTranscript(false);
  const button=$('showSampleTranscript');
  button.textContent=`가상 학생 ${which} 성적표 보기`;
  button.classList.remove('hidden');
 }
+function toggleSampleTranscript(open){
+ $('sampleTranscript').classList.toggle('hidden',!open);
+ $('showSampleTranscript').setAttribute('aria-expanded',String(open));
+ if(open)$('sampleTranscriptTitle').focus();
+}
 function clearSampleTranscript(){
- $('sampleTranscript').close();
+ toggleSampleTranscript(false);
  $('showSampleTranscript').classList.add('hidden');
 }
 function clearRawTranscript(){
@@ -139,8 +145,11 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()
 }));
 $('sampleA').addEventListener('click',()=>loadSample('A'));
 $('sampleB').addEventListener('click',()=>loadSample('B'));
-$('showSampleTranscript').addEventListener('click',()=>$('sampleTranscript').showModal());
-$('closeSampleTranscript').addEventListener('click',()=>$('sampleTranscript').close());
+$('showSampleTranscript').addEventListener('click',()=>toggleSampleTranscript($('sampleTranscript').classList.contains('hidden')));
+$('closeSampleTranscript').addEventListener('click',()=>{
+ toggleSampleTranscript(false);
+ $('showSampleTranscript').focus();
+});
 $('reset').addEventListener('click',()=>{state.courses=[];state.overrides={};state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('pdf').value='';$('pdfChecks').value='';restoreRequest++;clearDownloadLink();$('restoreData').value='';$('restoreFilename').textContent='선택한 파일 없음';clearRawTranscript();clearSampleTranscript();setImportStatus('현재 화면의 입력을 지웠습니다. 직접 다운로드한 파일은 기기에 남아 있습니다.');$('saveStatus').textContent='';window.GradExternal.setValues();for(const id of ['currentGpa','gpaCredit'])$(id).value='';for(const [id,value] of Object.entries({year:'2024',track:'multi',mot:'yes',motRule:'unknown',cap:'18',majorCap:'12',termCount:'4',targetGpa:'3.8',futureCredits:'30'}))$(id).value=value;invalidate();});
 function clearDownloadLink(){
  const link=$('downloadPlan');
