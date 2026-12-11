@@ -91,15 +91,36 @@ function parseText(text,catalog={}){
  const termYears=rows.map(r=>Number(r.term.slice(0,4)));return {rows,year:year?Number(year[1]):null,inferredYear:termYears.length?Math.min(...termYears):null,unresolved};
 }
 function norm(r){let grade=String(r.grade||'').trim().toUpperCase();if(['A','B','C','D'].includes(grade))grade+='0';return {...r,code:String(r.code||'').trim().toUpperCase(),grade,credits:Number(r.credits)};}
-function audit(rows,year,single,mot,motVersion,catalog={}){
+function audit(rows,year,single,mot,motVersion,catalog={},enrolledCourses=[]){
  const cba=cbaRules(year); if(!cba)return {error:'2018~2026학번 경영대학 기준만 지원합니다.'};
  let eligible=[], valid=[], unresolved=[], dup={};
  for(const raw of rows){const r=norm(raw);if(!r.include)continue;const identity=r.code||normalizedName(r.name);if(!identity||!Number.isFinite(r.credits)||r.credits<=0||r.credits>12||(!PASS.has(r.grade)&&!FAILED.has(r.grade))){unresolved.push(r);continue;}r.identity=identity;dup[identity]=(dup[identity]||0)+1;eligible.push(r);}
  const duplicateCodes=Object.keys(dup).filter(k=>dup[k]>1); eligible=eligible.filter(r=>{if(dup[r.identity]>1){unresolved.push(r);return false;}return true;});valid=eligible.filter(r=>PASS.has(r.grade));
- const total=valid.reduce((a,r)=>a+r.credits,0), liberal=valid.filter(r=>r.group==='교양').reduce((a,r)=>a+r.credits,0), primary=valid.filter(r=>r.group==='경영학'||r.group==='양쪽 인정').reduce((a,r)=>a+r.credits,0), tech=valid.filter(r=>r.group==='기술경영'||r.group==='양쪽 인정').reduce((a,r)=>a+r.credits,0);
- const pCourses=valid.filter(r=>r.group==='경영학'||r.group==='양쪽 인정'); const mCourses=valid.filter(r=>r.group==='기술경영'||r.group==='양쪽 인정');
- const names=new Map();function match(r,codes){if(codes.includes(r.code))return {...r,matchKind:r.codeInferred?'inferred_code':'code'};if(!names.has(r.name))names.set(r.name,exactCodes(r.name,catalog));const alternatives=names.get(r.name).filter(c=>codes.includes(c));return alternatives.length?{...r,matchKind:'same_name',requiredCodes:alternatives}:null;}
- let areas=cba.map(g=>{let matches=pCourses.map(r=>match(r,g.codes)).filter(Boolean);if(g.name==='경영을 위한 경제학'&&valid.some(r=>r.code==='200.105')&&valid.some(r=>r.code==='200.106'))matches=[{code:'200.105 + 200.106',credits:0}];return {...g,matches,missing:matches.length===0};});
+ const names=new Map();
+ function knownCodes(name){
+  if(!name)return [];
+  if(!names.has(name))names.set(name,exactCodes(name,catalog));
+  return names.get(name);
+ }
+ const countedNames=new Set(valid.map(r=>normalizedName(r.name)).filter(Boolean));
+ const countedCodes=new Set(valid.map(r=>r.code).filter(Boolean));
+ const enrolled=[],excludedEnrolled=[];
+ for(const row of enrolledCourses){
+  const name=String(row.name||'').trim(), credits=Number(row.credits), key=normalizedName(name);
+  if(!Number.isFinite(credits)||credits<=0||credits>12)continue;
+  const codes=knownCodes(name),code=codes.length===1?codes[0]:'';
+  if((key&&countedNames.has(key))||(code&&countedCodes.has(code))){excludedEnrolled.push(name);continue;}
+  if(key)countedNames.add(key);
+  if(code)countedCodes.add(code);
+  enrolled.push({name,credits,code,group:row.group,current:true,codeInferred:!!code});
+ }
+ const allCredits=[...valid,...enrolled];
+ const earnedTotal=valid.reduce((sum,row)=>sum+row.credits,0);
+ const enrolledCredits=enrolled.reduce((sum,row)=>sum+row.credits,0);
+ const total=earnedTotal+enrolledCredits, liberal=allCredits.filter(r=>r.group==='교양').reduce((a,r)=>a+r.credits,0), primary=allCredits.filter(r=>r.group==='경영학'||r.group==='양쪽 인정').reduce((a,r)=>a+r.credits,0), tech=allCredits.filter(r=>r.group==='기술경영'||r.group==='양쪽 인정').reduce((a,r)=>a+r.credits,0);
+ const pCourses=allCredits.filter(r=>r.group==='경영학'||r.group==='양쪽 인정'); const mCourses=allCredits.filter(r=>r.group==='기술경영'||r.group==='양쪽 인정');
+ function match(r,codes){if(codes.includes(r.code))return {...r,matchKind:r.codeInferred?'inferred_code':'code'};const alternatives=knownCodes(r.name).filter(c=>codes.includes(c));return alternatives.length?{...r,matchKind:'same_name',requiredCodes:alternatives}:null;}
+ let areas=cba.map(g=>{let matches=pCourses.map(r=>match(r,g.codes)).filter(Boolean);if(g.name==='경영을 위한 경제학'&&allCredits.some(r=>r.code==='200.105')&&allCredits.some(r=>r.code==='200.106')){matches=[{code:'200.105 + 200.106',credits:0,current:!valid.some(r=>r.code==='200.105')||!valid.some(r=>r.code==='200.106')}];}return {...g,matches,missing:matches.length===0};});
  const required=year>=2024?27:30; const primaryGoal=single?60:39; const rules=motRules(motVersion);
  // A course fills at most one required area; use an augmenting-path matching
  // so shared course lists cannot make one course satisfy several requirements.
@@ -114,7 +135,7 @@ function audit(rows,year,single,mot,motVersion,catalog={}){
  const graded=eligible.filter(r=>Object.prototype.hasOwnProperty.call(GRADES,r.grade));const gpaCredits=graded.reduce((s,r)=>s+r.credits,0); const gpa=gpaCredits?graded.reduce((s,r)=>s+r.credits*GRADES[r.grade],0)/gpaCredits:null;
  const sameNameMatches=[...areas,...motAreas].flatMap(area=>area.matches.filter(r=>r.matchKind==='same_name').map(r=>({...r,area:area.name})));
  const overlapCount=valid.filter(r=>r.group==='양쪽 인정').length;
- return {total,liberal,primary,tech,primaryRequired,primaryElective,motRequired,techElective,primaryRequiredRemaining:Math.max(0,required-primaryRequired),primaryElectiveRemaining:Math.max(0,primaryGoal-required-primaryElective),motRequiredRemaining:mot?Math.max(0,21-motRequired):0,motElectiveRemaining:mot?Math.max(0,18-techElective):0,totalRemaining:Math.max(0,130-total),liberalRemaining:Math.max(0,36-liberal),primaryRemaining:Math.max(0,primaryGoal-primary),techRemaining:mot?Math.max(0,39-tech):0,primaryGoal,required,areas,motAreas,unresolved,duplicateCodes,restrictions,gpa,gpaCredits,valid,sameNameMatches,overlapCount};
+ return {total,earnedTotal,enrolledCredits,enrolled,excludedEnrolled,liberal,primary,tech,primaryRequired,primaryElective,motRequired,techElective,primaryRequiredRemaining:Math.max(0,required-primaryRequired),primaryElectiveRemaining:Math.max(0,primaryGoal-required-primaryElective),motRequiredRemaining:mot?Math.max(0,21-motRequired):0,motElectiveRemaining:mot?Math.max(0,18-techElective):0,totalRemaining:Math.max(0,130-total),liberalRemaining:Math.max(0,36-liberal),primaryRemaining:Math.max(0,primaryGoal-primary),techRemaining:mot?Math.max(0,39-tech):0,primaryGoal,required,areas,motAreas,unresolved,duplicateCodes,restrictions,gpa,gpaCredits,valid,sameNameMatches,overlapCount};
 }
 // Find already-passed courses that can also fill a required area in the other major.
 function reportedTotal(text){const s=String(text||''),matches=[...s.matchAll(/학\s*점\s*(?:합\s*계|총\s*계|[0-9A-Za-z가-힣\s]{0,8})\s*[:：]\s*(\d{2,3}(?:\.\d{1,2})?)/g)].map(m=>Number(m[1])).filter(n=>n>30&&n<=300);const cumulative=[...s.matchAll(/이수학점\s+(\d{2,3}(?:\.\d+)?)\b[^\n]*\n\s*총계/g)].map(m=>Number(m[1])).filter(n=>n>30&&n<=300);return matches.length===1?matches[0]:cumulative.length===1?cumulative[0]:null;}
@@ -175,7 +196,9 @@ function graduationSummary(a,options={}){
  }
  if(a.liberalRemaining>0)shortfalls.push(`교양 ${shortage(a.liberalRemaining)}`);
  if(a.unresolved.length||a.duplicateCodes.length||a.valid.some(r=>r.group==='검토 필요'))unknown.push('과목 및 이수구분');
- if(options.reportedTotal!==null&&options.reportedTotal!==undefined&&Math.abs(a.total-options.reportedTotal)>.01)unknown.push('성적내역 합계');
+ const hasTranscriptMismatch=options.reportedTotal!=null&&Math.abs((a.earnedTotal??a.total)-options.reportedTotal)>.01;
+ if(hasTranscriptMismatch)unknown.push('성적내역 합계');
+ if(a.enrolled?.some(r=>r.group==='벤처경영학'))unknown.push('벤처경영학 졸업요건');
  if(a.restrictions.length||a.overlapCount>3)unknown.push('전공 인정 제한');
  if(a.sameNameMatches.length)unknown.push('같은 이름 과목 별도 인정');
  if(a.overlapCount&&a.valid.some(r=>r.group==='양쪽 인정'&&!r.overlapApplied))unknown.push('중복인정 신청');
@@ -183,7 +206,7 @@ function graduationSummary(a,options={}){
  if(ext.fail)shortfalls.push(...(ext.shortfalls?.length?ext.shortfalls:['추가 졸업요건 충족 필요']));
  if(ext.unknown)unknown.push('추가 졸업요건');
  let term=null,plannedCredits=null;
- if(!a.motUnknown&&!a.unresolved.length&&!a.duplicateCodes.length&&!(options.reportedTotal!==null&&options.reportedTotal!==undefined&&Math.abs(a.total-options.reportedTotal)>.01)){
+ if(!a.motUnknown&&!a.unresolved.length&&!a.duplicateCodes.length&&!hasTranscriptMismatch){
   const terms=semesters(options.today,40),p=plan(a,terms,21,21);plannedCredits=p.generated.reduce((n,t)=>n+t.credits,0);
   if(!p.pending.length){const last=p.terms.reduce((n,t,i)=>t.tasks.length?i:n,-1);if(last>=0)term=terms[last];else{let d=new Date(options.today),y=d.getFullYear(),m=d.getMonth()+1,s=m>=3&&m<=8?1:2;if(m<3)y--;term=`${y}년 ${s}학기`;}}
  }
