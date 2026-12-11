@@ -21,13 +21,27 @@ const ids=['gradYear','gradTerm','registered','englishClasses',...sections.flatM
 function getValues(){return Object.fromEntries(ids.map(id=>[id,$(id).value]));}
 function setValues(values={}){for(const id of ids)$(id).value=typeof values[id]==='string'||typeof values[id]==='number'?String(values[id]):'';render();}
 function assess(context={}){
- const vals=getValues(),single=$('track').value==='single',mot=$('mot').value==='yes';let fail=false,unknown=false;
+ const vals=getValues(),single=$('track').value==='single',mot=$('mot').value==='yes';
+ const shortfalls=[];let unknown=false;
  const reg=vals.registered,eng=vals.englishClasses;
- if(reg===''||!Number.isInteger(Number(reg))||Number(reg)<0||Number(reg)>30||context.registeredAuto||Number(reg)>16)unknown=true;else if(Number(reg)<6)fail=true;
- if(eng===''||!Number.isInteger(Number(eng))||Number(eng)<0||Number(eng)>100||context.englishAuto)unknown=true;else if(Number(eng)<(single?5:3))fail=true;
- for(const [id] of sections){const type=vals[id+'Type'],score=vals[id+(type==='opic'?'Opic':'Score')];const result=examResult(id,type,score,vals[id+'Expiry'],vals.gradYear,vals.gradTerm);if(result.state==='unknown')unknown=true;else if(result.state==='fail')fail=true;}
- for(const [id] of manual){if(!mot&&['thesis','overlapApproval'].includes(id))continue;const value=vals[id];if(!value)unknown=true;else if(value==='no')fail=true;}
- return {fail,unknown};
+ const englishGoal=single?5:3;
+ if(reg===''||!Number.isInteger(Number(reg))||Number(reg)<0||context.registeredAuto||Number(reg)>16)unknown=true;
+ else if(Number(reg)<6)shortfalls.push(`정규학기 등록 ${6-Number(reg)}학기 부족`);
+ if(eng===''||!Number.isInteger(Number(eng))||Number(eng)<0||Number(eng)>100||context.englishAuto)unknown=true;
+ else if(Number(eng)<englishGoal)shortfalls.push(`전공 영어강좌 ${englishGoal-Number(eng)}과목 부족`);
+ for(const [id,label] of sections){
+  const type=vals[id+'Type'],score=vals[id+(type==='opic'?'Opic':'Score')];
+  const result=examResult(id,type,score,vals[id+'Expiry'],vals.gradYear,vals.gradTerm);
+  if(result.state==='unknown')unknown=true;
+  else if(result.state==='fail')shortfalls.push(`공인영어성적 (${label}) · ${result.text}`);
+ }
+ for(const [id,label] of manual){
+  if(!mot&&['thesis','overlapApproval'].includes(id))continue;
+  const value=vals[id];
+  if(!value)unknown=true;
+  else if(value==='no')shortfalls.push(`${label} · 미충족 또는 추가 확인 필요`);
+ }
+ return {fail:shortfalls.length>0,shortfalls,unknown};
 }
 function render(){const single=$('track').value==='single',mot=$('mot').value==='yes';const n=$('registered').value,eng=$('englishClasses').value;let messages=[];if(n==='')messages.push('등록 학기: 미입력');else if(!Number.isInteger(Number(n))||Number(n)<0||Number(n)>30)messages.push('등록 학기 입력값을 확인하세요.');else messages.push(`등록 학기: ${n}학기 · ${Number(n)>=6&&Number(n)<=16?'6~16학기 범위':'6~16학기 요건 확인 필요'} (예외 및 휴학 확인)`);const goal=single?5:3;if(eng==='')messages.push(`전공 영어강좌: 미입력 · 기준 ${goal}과목`);else if(!Number.isInteger(Number(eng))||Number(eng)<0||Number(eng)>100)messages.push('영어강좌 수를 확인하세요.');else messages.push(`전공 영어강좌: ${eng}/${goal}과목 · ${Number(eng)>=goal?'입력 기준 충족':'추가 이수 필요'}`);$('basicChecks').textContent=messages.join(' / ');
  for(const [id] of sections){let type=$(id+'Type').value;$(id+'ScoreField').classList.toggle('hidden',type==='opic');$(id+'OpicField').classList.toggle('hidden',type!=='opic');const score=$(id+(type==='opic'?'Opic':'Score')).value;const result=examResult(id,type,score,$(id+'Expiry').value,$('gradYear').value,$('gradTerm').value);$(id+'Result').textContent=({pass:'입력 기준 충족',fail:'추가 확인 필요',unknown:'미확인'})[result.state]+' — '+result.text;}
