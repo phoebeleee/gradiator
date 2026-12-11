@@ -7,7 +7,56 @@ const state={courses:[],year:2024,single:false,mot:true,motRule:'unknown',overri
 const options=['검토 필요','경영학','기술경영','양쪽 인정','교양','일반선택'];
 let restoreRequest=0;
 for(let y=2018;y<=2026;y++)$('year').add(new Option(`${y}학번`,String(y)));$('year').value='2024';
-function sample(which){let rows=[['M2171.002000','경영학과 나의 미래',1,'A0','전필','경영학'],['251.205','회계원리',3,'B+','전필','경영학'],['251.301','재무관리',3,'A0','일선','일반선택'],['4251.002A','지식경영전략',3,'A-','일선','기술경영'],['000.001','교양 예시',3,'S','교양','교양']];if(which==='B')rows.push(['251.321','마케팅관리',3,'B0','일선','양쪽 인정']);return rows.map(r=>E.newCourse(...r));}
+function sample(which){
+ const rows=[
+  ['2024-1','M2171.002000','경영학과 나의 미래',1,'A0','전필','경영학'],
+  ['2024-1','251.205','회계원리',3,'B+','전필','경영학'],
+  ['2024-2','251.301','재무관리',3,'A0','일선','일반선택'],
+  ['2025-1','4251.002A','지식경영전략',3,'A-','일선','기술경영'],
+  ['2025-2','000.001','교양 예시',3,'S','교양','교양'],
+ ];
+ if(which==='B')rows.push(['2026-1','251.321','마케팅관리',3,'B0','일선','양쪽 인정']);
+ return rows.map(([term,...course])=>({...E.newCourse(...course),term}));
+}
+function loadSample(which){
+ const rows=sample(which);
+ state.courses=rows;
+ $('year').value='2024';
+ $('track').value='multi';
+ $('mot').value='yes';
+ $('motRule').value=which==='A'?'2025':'2026후';
+ state.regHints=null;
+ state.englishAuto=false;
+ state.registeredAuto=false;
+ state.reportedTotal=null;
+ $('registered').value='';
+ $('englishClasses').value='';
+ clearRawTranscript();
+ setImportStatus(`가상 학생 ${which}를 불러왔습니다. 실제 학생의 기록이 아닙니다.`);
+ invalidate();
+
+ $('sampleTranscriptTitle').textContent=`가상 학생 ${which} 성적표`;
+ $('sampleTranscriptYear').textContent=`${state.year}학번`;
+ $('sampleTranscriptRule').textContent=$('motRule').selectedOptions[0].textContent;
+ $('sampleTranscriptRows').innerHTML=rows.map(row=>{
+  const [year,term]=row.term.split('-');
+  return `<tr><td>${esc(year)}년 ${esc(term)}학기</td><td>${esc(row.code)}</td><td class="course-name">${esc(row.name)}</td><td>${esc(row.original)}</td><td>${esc(fmt(row.credits))}</td><td>${esc(row.grade)}</td><td>${esc(row.group)}</td></tr>`;
+ }).join('');
+ $('sampleTranscriptCredits').textContent=`${fmt(state.audit.total)}학점`;
+ $('sampleTranscriptGpa').textContent=`${state.audit.gpa.toFixed(2)} / 4.3`;
+ const button=$('showSampleTranscript');
+ button.textContent=`가상 학생 ${which} 성적표 보기`;
+ button.classList.remove('hidden');
+}
+function clearSampleTranscript(){
+ $('sampleTranscript').close();
+ $('showSampleTranscript').classList.add('hidden');
+}
+function clearRawTranscript(){
+ $('rawText').textContent='';
+ $('rawWarnings').textContent='';
+ $('rawDetails').classList.add('hidden');
+}
 function stateFromControls(){state.year=Number($('year').value);state.single=$('track').value==='single';state.mot=$('mot').value==='yes';state.motRule=$('motRule').value;}
 function getAudit(){stateFromControls();let a=E.audit(state.courses,state.year,state.single,state.mot&&state.motRule!=='unknown',state.motRule,window.CourseCatalog||{});if(state.mot&&state.motRule==='unknown')a.motUnknown=true;return a;}
 function updateBackground(){
@@ -88,9 +137,11 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()
  for(const id of ['home','checks','planning','gpa'])$(id).classList.toggle('hidden',id!==state.activeTab);
  updateBackground();
 }));
-$('sampleA').addEventListener('click',()=>{state.courses=sample('A');$('year').value='2024';$('track').value='multi';$('mot').value='yes';$('motRule').value='2025';state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('registered').value='';$('englishClasses').value='';setImportStatus('가상 학생 A를 불러왔습니다. 실제 학생의 기록이 아닙니다.');invalidate();});
-$('sampleB').addEventListener('click',()=>{state.courses=sample('B');$('year').value='2024';$('track').value='multi';$('mot').value='yes';$('motRule').value='2026후';state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('registered').value='';$('englishClasses').value='';setImportStatus('가상 학생 B를 불러왔습니다. 실제 학생의 기록이 아닙니다.');invalidate();});
-$('reset').addEventListener('click',()=>{state.courses=[];state.overrides={};state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('pdf').value='';$('pdfChecks').value='';restoreRequest++;clearDownloadLink();$('restoreData').value='';$('restoreFilename').textContent='선택한 파일 없음';$('rawText').textContent='';$('rawWarnings').textContent='';$('rawDetails').classList.add('hidden');setImportStatus('현재 화면의 입력을 지웠습니다. 직접 다운로드한 파일은 기기에 남아 있습니다.');$('saveStatus').textContent='';window.GradExternal.setValues();for(const id of ['currentGpa','gpaCredit'])$(id).value='';for(const [id,value] of Object.entries({year:'2024',track:'multi',mot:'yes',motRule:'unknown',cap:'18',majorCap:'12',termCount:'4',targetGpa:'3.8',futureCredits:'30'}))$(id).value=value;invalidate();});
+$('sampleA').addEventListener('click',()=>loadSample('A'));
+$('sampleB').addEventListener('click',()=>loadSample('B'));
+$('showSampleTranscript').addEventListener('click',()=>$('sampleTranscript').showModal());
+$('closeSampleTranscript').addEventListener('click',()=>$('sampleTranscript').close());
+$('reset').addEventListener('click',()=>{state.courses=[];state.overrides={};state.regHints=null;state.englishAuto=false;state.registeredAuto=false;state.reportedTotal=null;$('pdf').value='';$('pdfChecks').value='';restoreRequest++;clearDownloadLink();$('restoreData').value='';$('restoreFilename').textContent='선택한 파일 없음';clearRawTranscript();clearSampleTranscript();setImportStatus('현재 화면의 입력을 지웠습니다. 직접 다운로드한 파일은 기기에 남아 있습니다.');$('saveStatus').textContent='';window.GradExternal.setValues();for(const id of ['currentGpa','gpaCredit'])$(id).value='';for(const [id,value] of Object.entries({year:'2024',track:'multi',mot:'yes',motRule:'unknown',cap:'18',majorCap:'12',termCount:'4',targetGpa:'3.8',futureCredits:'30'}))$(id).value=value;invalidate();});
 function clearDownloadLink(){
  const link=$('downloadPlan');
  const url=link.getAttribute('href');
@@ -137,6 +188,7 @@ $('restoreData').addEventListener('change',async ev=>{
    return row;
   });
   state.courses=rows;
+  clearSampleTranscript();
   state.overrides={};
   $('year').value=String(d.year);
   $('track').value=d.single?'single':'multi';
@@ -171,7 +223,7 @@ async function extractPDF(file){
  const bytes=await file.arrayBuffer(),task=pdfjsLib.getDocument({data:bytes,isEvalSupported:false,disableFontFace:true,useSystemFonts:true,CMapReaderFactory:CMaps,StandardFontDataFactory:Fonts,useWorkerFetch:false}),doc=await task.promise;
  try{if(doc.numPages>20)throw new Error('20페이지 이하의 파일만 분석할 수 있습니다.');let pages=[];for(let i=1;i<=doc.numPages;i++){setImportStatus(`${i} / ${doc.numPages}페이지 분석 중…`);const page=await doc.getPage(i);pages.push(await linesFromPage(page));page.cleanup();}return pages.join('\n');}finally{await doc.destroy();}
 }
-async function analyzeFile(fileId){const f=$(fileId).files[0];if(!f){setImportStatus('먼저 PDF 파일을 선택해 주세요.');return;}if(f.size>15000000){setImportStatus('15MB 이하의 PDF를 선택해 주세요.');return;}state.analyzing=true;updateBackground();for(const id of ['analyze','analyzeChecks','reset','sampleA','sampleB','useExisting','restoreData'])$(id).disabled=true;try{const text=await extractPDF(f);if(!text.trim())throw new Error('읽을 수 있는 내용이 없습니다. 마이스누의 ‘나의성적 → 성적출력’에서 PDF로 저장해 다시 시도해 주세요. 이미지로 스캔한 파일은 지원하지 않습니다.');let parsed=E.parseText(text,window.CourseCatalog);$('rawText').textContent=text;$('rawWarnings').textContent=parsed.unresolved.length?'성적·학점 등 확인이 필요한 원문 줄: '+parsed.unresolved.join(', '):'과목과 성적이 분리된 줄은 인식되지 않을 수 있습니다.';$('rawDetails').classList.remove('hidden');const guessedYear=!parsed.year&&parsed.inferredYear>=2018&&parsed.inferredYear<=2026;if(parsed.year>=2018&&parsed.year<=2026)$('year').value=String(parsed.year);else if(guessedYear)$('year').value=String(parsed.inferredYear);if(parsed.rows.length){for(const r of parsed.rows){if($('mot').value==='yes'&&['연전','연합전공'].includes(r.original)&&r.group==='검토 필요')r.group='기술경영';}state.courses=parsed.rows;state.overrides={};state.reportedTotal=E.reportedTotal(text);populateHints(text,getAudit());setImportStatus(`${parsed.rows.length}개 과목을 읽었습니다. ${guessedYear?`학번이 없어 최초 수강연도 ${parsed.inferredYear}년을 임시로 선택했습니다. 입학연도를 확인해 주세요. `:''}학점·성적·인정 구분을 원본과 비교해 주세요.`);invalidate();}else setImportStatus('개인별 성적내역 과목을 찾지 못했습니다. 마이스누 나의성적에서 성적출력으로 PDF를 저장해 주세요. 기존 과목은 유지됩니다.');}catch(err){setImportStatus('분석 실패: '+(err.message||'PDF를 읽지 못했습니다.'));}finally{state.analyzing=false;updateBackground();for(const id of ['analyze','analyzeChecks','reset','sampleA','sampleB','useExisting','restoreData'])$(id).disabled=false;}}
+async function analyzeFile(fileId){const f=$(fileId).files[0];if(!f){setImportStatus('먼저 PDF 파일을 선택해 주세요.');return;}if(f.size>15000000){setImportStatus('15MB 이하의 PDF를 선택해 주세요.');return;}state.analyzing=true;updateBackground();for(const id of ['analyze','analyzeChecks','reset','sampleA','sampleB','useExisting','restoreData'])$(id).disabled=true;try{const text=await extractPDF(f);if(!text.trim())throw new Error('읽을 수 있는 내용이 없습니다. 마이스누의 ‘나의성적 → 성적출력’에서 PDF로 저장해 다시 시도해 주세요. 이미지로 스캔한 파일은 지원하지 않습니다.');let parsed=E.parseText(text,window.CourseCatalog);$('rawText').textContent=text;$('rawWarnings').textContent=parsed.unresolved.length?'성적·학점 등 확인이 필요한 원문 줄: '+parsed.unresolved.join(', '):'과목과 성적이 분리된 줄은 인식되지 않을 수 있습니다.';$('rawDetails').classList.remove('hidden');const guessedYear=!parsed.year&&parsed.inferredYear>=2018&&parsed.inferredYear<=2026;if(parsed.year>=2018&&parsed.year<=2026)$('year').value=String(parsed.year);else if(guessedYear)$('year').value=String(parsed.inferredYear);if(parsed.rows.length){for(const r of parsed.rows){if($('mot').value==='yes'&&['연전','연합전공'].includes(r.original)&&r.group==='검토 필요')r.group='기술경영';}state.courses=parsed.rows;clearSampleTranscript();state.overrides={};state.reportedTotal=E.reportedTotal(text);populateHints(text,getAudit());setImportStatus(`${parsed.rows.length}개 과목을 읽었습니다. ${guessedYear?`학번이 없어 최초 수강연도 ${parsed.inferredYear}년을 임시로 선택했습니다. 입학연도를 확인해 주세요. `:''}학점·성적·인정 구분을 원본과 비교해 주세요.`);invalidate();}else setImportStatus('개인별 성적내역 과목을 찾지 못했습니다. 마이스누 나의성적에서 성적출력으로 PDF를 저장해 주세요. 기존 과목은 유지됩니다.');}catch(err){setImportStatus('분석 실패: '+(err.message||'PDF를 읽지 못했습니다.'));}finally{state.analyzing=false;updateBackground();for(const id of ['analyze','analyzeChecks','reset','sampleA','sampleB','useExisting','restoreData'])$(id).disabled=false;}}
 $('analyze').addEventListener('click',()=>analyzeFile('pdf'));
 $('analyzeChecks').addEventListener('click',()=>analyzeFile('pdfChecks'));
 $('useExisting').addEventListener('click',()=>{if(!state.courses.length){setImportStatus('먼저 개인별 성적내역을 불러와 분석해 주세요.');return;}const a=getAudit();const h=state.regHints;if(h&&h.registered!==null){$('registered').value=String(h.registered);state.registeredAuto=true;}state.englishAuto=true;syncTranscriptHints(a);window.GradExternal.render();renderGraduationSummary(a);setImportStatus('현재 분석한 과목을 추가 졸업요건에 반영했습니다. 입력값을 확인하고 필요하면 수정해 주세요.');});
